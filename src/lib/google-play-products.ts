@@ -55,6 +55,12 @@ export function isPurchaseToken(v: unknown): v is string {
 }
 
 /** 플레이 스토어 정기 결제 관리 화면 — 해지·결제 수단 바꾸기는 여기서(우리 앱이 대신할 수 없다) */
+/** 플레이 스토어의 우리 앱 페이지 — 웹 요금제 화면의 '앱에서 결제하기'(웹은 결제를 받지 않는다, 2026-11-30). */
+export const PLAY_STORE_APP_URL = "https://play.google.com/store/apps/details?id=kr.yogico.voicestory";
+
+/** 구글 플레이 정기 결제 목록(상품을 모를 때 — 탈퇴 화면·계정 삭제 안내). 앱 밖 웹에서도 열린다. */
+export const PLAY_SUBSCRIPTIONS_URL = "https://play.google.com/store/account/subscriptions";
+
 export function playSubscriptionsUrl(productId: string, packageName: string): string {
   return `https://play.google.com/store/account/subscriptions?sku=${encodeURIComponent(productId)}&package=${encodeURIComponent(packageName)}`;
 }

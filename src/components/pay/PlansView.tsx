@@ -5,7 +5,7 @@
  * 로그인 상태를 읽지 않는다 — 첫 HTML 에 가격이 그대로 들어 있어야 해서. 로그인 확인은 /checkout 이 한다.
  * 가격·구성은 lib/plans 한 곳에서만 온다(숫자를 손으로 적지 않는다). 동화는 "권"으로 센다.
  * 무료·스타트팩 권수와 크레딧 값은 관리실 설정이라 서버 화면(app/plans/page)이 읽어 offer 로 넘긴다 — 이 파일은 받기만 한다.
- * 시연 스위치가 off 여도 가격은 그대로 보이고, 시작 단추만 '결제는 곧 열려요'로 잠긴다.
+ * 시연 스위치가 off 면 가격은 그대로 보이고, 웹의 시작 단추는 '앱에서 결제하기'(플레이 스토어)로 간다(2026-11-30 — 결제는 안드로이드 앱에서만).
  * 스타트팩·크레딧도 가족 패스처럼 시연 결제로 이어진다(2026-10-02 사장님 "스타트팩도 결제하는 쪽에 · 크레딧 구매 틀만이라도").
  *  크레딧은 묶음 한 줄을 누르면 그 묶음으로 결제하기(/checkout?plan=credit&pack=값)로 간다.
  */
@@ -16,6 +16,7 @@ import { useTheme } from "@/components/ThemeProvider";
 import { PAY_DEMO, checkoutHref } from "@/lib/pay-demo";
 import { useAppShell } from "@/lib/app-shell-client";
 import { GooglePlayBuy } from "@/components/billing/GooglePlayBuy";
+import { PLAY_STORE_APP_URL } from "@/lib/google-play-products";
 import {
   CREDIT_USE_LABEL,
   CUSTOMER_CREDIT_USES,
@@ -46,7 +47,6 @@ import {
   CheckList,
   FOCUS,
   FOCUS_WITHIN,
-  LockedButton,
   PayShell,
   SoftLink,
 } from "./pay-ui";
@@ -176,7 +176,10 @@ export function PlansView({ offer = DEFAULT_OFFER_VIEW, siteInfo }: { offer?: Of
             <>
               <div className="mt-5">
                 {!demoPay ? (
-                  <LockedButton describedBy="pass-soon">결제는 곧 열려요</LockedButton>
+                  // 웹은 결제를 받지 않는다 — 결제는 안드로이드 앱(구글 플레이)에서, 산 패스는 같은 계정이면 웹에서도 열린다(2026-11-30)
+                  <BigLink href={PLAY_STORE_APP_URL} colors={colors}>
+                    앱에서 결제하기
+                  </BigLink>
                 ) : (
                   <BigLink href={checkoutHref(period)} colors={colors}>
                     가족 패스 시작하기
@@ -185,7 +188,7 @@ export function PlansView({ offer = DEFAULT_OFFER_VIEW, siteInfo }: { offer?: Of
               </div>
               <p id="pass-soon" className="mt-3 break-keep text-center text-xs font-semibold leading-relaxed text-neutral-500">
                 {!demoPay ? (
-                  "결제는 곧 열려요. 열리면 여기서 바로 시작할 수 있어요."
+                  "결제는 안드로이드 앱에서 할 수 있어요. 앱에서 산 패스는 같은 계정으로 이 웹사이트에서도 그대로 써요."
                 ) : (
                   <>
                     {/* 시연 스위치가 켜져 있는 동안은 누구나 이 단추로 시연 결제를 지난다 — 누르기 전에 알린다. */}
@@ -225,7 +228,9 @@ export function PlansView({ offer = DEFAULT_OFFER_VIEW, siteInfo }: { offer?: Of
           <>
             <div className="mt-5">
               {!demoPay ? (
-                <LockedButton describedBy="starter-soon">곧 열려요</LockedButton>
+                <BigLink href={PLAY_STORE_APP_URL} colors={colors}>
+                  앱에서 결제하기
+                </BigLink>
               ) : (
                 <BigLink href={checkoutHref("starter")} colors={colors}>
                   스타트팩으로 시작하기
@@ -234,7 +239,7 @@ export function PlansView({ offer = DEFAULT_OFFER_VIEW, siteInfo }: { offer?: Of
             </div>
             {!demoPay ? (
               <p id="starter-soon" className="mt-3 break-keep text-center text-xs font-semibold leading-relaxed text-neutral-500">
-                스타트팩은 결제가 열리면 살 수 있어요.
+                스타트팩도 안드로이드 앱에서 살 수 있어요.
               </p>
             ) : (
               <DemoPayNote />

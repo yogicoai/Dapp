@@ -10,6 +10,7 @@
 import { useId, useState } from "react";
 import { Sheet } from "@/components/family/Sheet";
 import { withdrawAccount } from "@/lib/auth";
+import { PLAY_SUBSCRIPTIONS_URL } from "@/lib/google-play-products";
 import {
   cleanWithdrawReason,
   WITHDRAW_CONFIRM_WORD,
@@ -53,6 +54,16 @@ export function WithdrawSheet({ onClose, onDone }: { onClose: () => void; onDone
               <span>{line}</span>
             </li>
           ))}
+          <li className="pl-3.5">
+            <a
+              href={PLAY_SUBSCRIPTIONS_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-[13px] font-bold text-neutral-700 underline underline-offset-2"
+            >
+              구글 플레이 정기 결제 열기
+            </a>
+          </li>
         </ul>
 
         <div className="flex flex-col gap-2">

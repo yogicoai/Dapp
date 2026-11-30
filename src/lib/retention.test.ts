@@ -64,6 +64,10 @@ describe("탈퇴·삭제 90일 보관(lib/retention) — 2026-10-19", () => {
     assert.ok(all.includes(`${RETENTION_DAYS}일`));
     assert.ok(all.includes("결제·환불 기록"));
     assert.ok(all.includes("가입 선물 토큰"));
+    // 구글 플레이 구독은 탈퇴로 끊기지 않는다 — 탈퇴 시트·계정 삭제 안내 둘 다 먼저 해지하라고 말한다(2026-11-30)
+    assert.ok(all.includes("구글 플레이") && all.includes("자동으로 해지되지 않아요"));
+    assert.ok(read("../components/settings/WithdrawSheet.tsx").includes("PLAY_SUBSCRIPTIONS_URL"));
+    assert.ok(read("../app/account-deletion/page.tsx").includes("PLAY_SUBSCRIPTIONS_URL"));
     assert.ok(deleteBookConfirmText("하온이의 모험").includes(`${RETENTION_DAYS}일`));
   });
 

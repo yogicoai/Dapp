@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { SiteFooter } from "@/components/pay/SiteFooter";
 import { APP_NAME } from "@/lib/brand";
+import { PLAY_SUBSCRIPTIONS_URL } from "@/lib/google-play-products";
 import { getSiteInfo } from "@/lib/site-info-server";
 
 /**
@@ -57,6 +58,18 @@ export default async function AccountDeletionPage() {
             <li>맨 아래 ‘회원 탈퇴’를 누르고 안내에 따라 확인해요.</li>
           </ol>
           <p className="break-keep text-[14px] text-[#6b7684]">탈퇴하면 바로 로그아웃되고, 같은 계정으로 다시 들어올 수 없어요.</p>
+          <p className="break-keep rounded-2xl bg-[#fff8e6] px-4 py-3 text-[14px] leading-relaxed text-[#4e5968]">
+            안드로이드 앱(구글 플레이)에서 가족 패스를 결제했다면, 탈퇴하거나 앱을 지워도 구독은 자동으로 해지되지 않아요. 먼저{" "}
+            <a
+              href={PLAY_SUBSCRIPTIONS_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={`font-bold text-[#3182f6] underline underline-offset-2 ${FOCUS}`}
+            >
+              구글 플레이 › 결제 및 정기 결제 › 정기 결제
+            </a>
+            에서 해지해 주세요.
+          </p>
         </section>
 
         <section className="mt-8 flex flex-col gap-3" aria-labelledby="mail">
