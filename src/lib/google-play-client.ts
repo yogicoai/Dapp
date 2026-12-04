@@ -9,7 +9,7 @@
  *
  * 서버 파일(lib/google-play — 서명·열쇠)은 가져오지 않는다 — 상품 표는 lib/google-play-products 에서.
  */
-import { PLAN_REFRESH_EVENT, markPlayBuyer, registerPlaySync } from "./billing-sync-gate";
+import { CREDITS_CHANGED_EVENT, PLAN_REFRESH_EVENT, markPlayBuyer, registerPlaySync } from "./billing-sync-gate";
 import { SELLING_NOW } from "./google-play-products";
 import { activePlanKey, isMemberPlanKey, type MemberPlanKey } from "./member-plan";
 import { forgetMyPlanKey } from "./member-plan-client";
@@ -69,8 +69,6 @@ export type PlayStatus =
     };
 
 const unavailable = (reason: string): PlayStatus => ({ kind: "unavailable", reason });
-/** 크레딧을 사서 잔액이 바뀌었다 — '내 크레딧'이 다시 읽는다 */
-export const CREDITS_CHANGED_EVENT = "maeum:credits-changed";
 
 /** 플레이에 올린 값 → "4,900원". 원화가 아니거나 모르는 모양이면 빈 글(화면이 관리실 값을 쓴다) */
 export function playPriceText(price: ItemDetails["price"]): string {

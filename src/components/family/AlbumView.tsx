@@ -48,6 +48,8 @@ import {
   type DrawCredits,
 } from "@/lib/family";
 import type { FamilyStudio } from "@/lib/family-studio";
+import { BalanceFace } from "@/components/billing/MyBalance";
+import { balanceView } from "@/lib/credit-wallet";
 import type { ChildPrefs, Gender } from "@/lib/prefs";
 import { ageText, displayName, familyExampleSrc, hasPickedLooks, ROLE_STICKER, stemOf, type Colors } from "./family-ui";
 import { FamilyGroupPhoto } from "./FamilyGroupPhoto";
@@ -161,16 +163,16 @@ export function AlbumView({
           <span className="min-w-0 truncate text-lg font-extrabold text-neutral-800">{title}</span>
           {/* 역할 없는 span 의 aria-label 은 화면 읽기가 무시한다 — 뜻은 보이지 않는 글자로 붙인다. */}
           <span className="flex h-10 shrink-0 items-center gap-1.5 rounded-full bg-neutral-100 px-3 text-sm font-extrabold text-neutral-700">
-            <CookieIcon size={18} />
             {master ? (
               <>
+                <CookieIcon size={18} />
                 관리자<span className="sr-only">는 쿠키가 들지 않아요</span>
               </>
             ) : (
               <>
-                <span className="sr-only">내 쿠키 </span>
-                {tokens}
-                <span className="sr-only">개</span>
+                {/* 홈 왼쪽 위와 같은 잔액 — 산 크레딧(동전), 남은 토큰은 쿠키. 제목 자리가 좁아 글자는 뺀다. */}
+                <span className="sr-only">{balanceView(wallet?.left ?? 0, tokens).label}</span>
+                <BalanceFace creditsLeft={wallet?.left ?? 0} tokens={tokens} word={false} />
               </>
             )}
           </span>

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { CoinIcon, useCreditsLeft } from "@/components/billing/MyBalance";
 import { FLAGS } from "@/components/FlagFilter";
 import { ThemePicker } from "@/components/ThemePicker";
 import { useTheme } from "@/components/ThemeProvider";
@@ -20,6 +21,7 @@ import { WithdrawSheet } from "@/components/settings/WithdrawSheet";
 import { ScreenDiag } from "@/components/settings/ScreenDiag";
 import { PromoCodeCard } from "@/components/settings/PromoCodeCard";
 import type { FamilyMember } from "@/lib/family";
+import { balanceView } from "@/lib/credit-wallet";
 import { deleteBookConfirmText } from "@/lib/retention";
 import {
   loadSession,
@@ -293,6 +295,8 @@ export default function SettingsPage() {
   const [uid, setUid] = useState<string | null>(null);
   const [acctTokens, setAcctTokens] = useState(0);
   const [master, setMaster] = useState(false);
+  // 산 크레딧(구글 결제) — 계정 칸의 잔액. 관리자는 값이 안 들어 읽지 않는다.
+  const creditsLeft = useCreditsLeft(master ? null : uid);
 
   // 개발자 모드(fe) — 부모 목소리 녹음·만들기 칸은 지금 fe 에게만 보인다(2026-09-28).
   const [devMode, setDevMode] = useState(false);
@@ -819,8 +823,14 @@ export default function SettingsPage() {
                     <span className="text-amber-600">👑 관리자 · 토큰 무제한</span>
                   ) : (
                     <>
-                      <span aria-hidden className="mr-0.5 inline-block rounded-full align-[-0.1em]" style={{ width: 13, height: 13, background: "radial-gradient(circle at 35% 30%, #ffe08a, #e0a020)" }} />
-                      토큰 {acctTokens}개 <span className="text-neutral-400">(1개 ≈ ₩{pricing.token_price_krw})</span>
+                      <CoinIcon size={13} className="mr-0.5 align-[-0.1em]" />
+                      내 크레딧 {balanceView(creditsLeft, 0).credits}개
+                      {/* 예전 토큰은 남아 있을 때만 — 새로 받는 길이 없어 없는 회원에게는 낯선 말이다 */}
+                      {acctTokens > 0 && (
+                        <span className="block">
+                          토큰 {acctTokens}개 <span className="text-neutral-400">(1개 ≈ ₩{pricing.token_price_krw})</span>
+                        </span>
+                      )}
                     </>
                   )}
                 </p>

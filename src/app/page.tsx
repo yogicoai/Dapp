@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { AddToHomeHint } from "@/components/AddToHomeHint";
 import { BgVideo } from "@/components/BgVideo";
+import { BalanceFace, useCreditsLeft } from "@/components/billing/MyBalance";
 import { Bookshelf } from "@/components/Bookshelf";
 import { FamilyFrame } from "@/components/FamilyFrame";
 import { SiteFooter } from "@/components/pay/SiteFooter";
@@ -35,6 +36,7 @@ import { loadLibraryAccess } from "@/lib/library-access";
 import { viewerTierOf, type MemberPlanKey } from "@/lib/member-plan";
 import { loadMyPlanKey } from "@/lib/member-plan-client";
 import { PLAN_REFRESH_EVENT } from "@/lib/billing-sync-gate";
+import { balanceView } from "@/lib/credit-wallet";
 import { loadMyLibraryPass } from "@/lib/promo-client";
 import { libraryLock, OPEN_LIBRARY, type LibraryAccess } from "@/lib/offer-settings";
 import { markHomeReady } from "@/lib/app-intro";
@@ -86,6 +88,8 @@ export default function Home() {
   // 데모 책장(sample-books.json)을 띄울 계정인가 — yogico 하나. DEMO_SHELF_OWNER 설명 참고.
   const [demoShelf, setDemoShelf] = useState(false);
   const [tokens, setTokens] = useState(0);
+  // 산 크레딧(구글 결제) — 왼쪽 위 잔액. 사거나 쓰면 다시 읽는다. 관리자는 값이 안 들어 읽지 않는다.
+  const creditsLeft = useCreditsLeft(master ? null : memberUid);
   // 책장에는 제목·표지·쪽수만 있으면 된다 — 본문·삽화까지 받으면 책 한 권이 수 MB다.
   const [myBooks, setMyBooks] = useState<ShelfBook[]>([]);
   // 내 책을 다 불러왔는지 — 이게 true가 되기 전엔 홈을 아예 열지 않는다.
@@ -374,7 +378,7 @@ export default function Home() {
           6xl(72rem)에서는 폭이 모자라 6권을 골라도 5권으로 접혔다(설정이 안 먹는
           것처럼 보이던 원인 중 하나). 좁은 화면에서는 어차피 화면 폭이 먼저 걸린다. */}
       <main className="mx-auto flex min-h-dvh w-full max-w-7xl flex-col justify-center px-6 pb-10 pt-6 sm:pb-32">
-        {/* 좌상단 — 회원은 토큰 잔액(누르면 설정), 게스트는 로그인 버튼. */}
+        {/* 좌상단 — 회원은 내 잔액(산 크레딧 · 남은 토큰, 누르면 설정)과 의견 쪽지, 게스트는 로그인 버튼. */}
         {guest ? (
           <Link
             href="/login"
@@ -386,43 +390,28 @@ export default function Home() {
             <span className="hidden min-[440px]:inline">로그인 / 회원가입</span>
           </Link>
         ) : (
-          <Link
-            href="/settings"
-            aria-label={master ? "관리자" : "내 토큰"}
-            className="fixed left-4 top-4 z-10 flex items-center gap-1 rounded-full bg-white/85 px-3.5 py-2 text-sm font-extrabold text-neutral-700 shadow backdrop-blur transition hover:bg-white"
+          /* 잔액 글자 수가 늘어도 의견 알약·오른쪽 '가이드' 알약과 겹치지 않게 한 줄로 묶고, 자리가 모자라면 의견이 아랫줄로 내려간다. */
+          <div
+            className="fixed left-4 top-4 z-10 flex max-w-[calc(100vw-11rem)] flex-wrap items-center gap-2 sm:max-w-[calc(100vw-14rem)]"
             style={SAFE_TOP_LEFT}
           >
-            {master ? (
-              "👑 관리자"
-            ) : (
-              <>
-                <span
-                  aria-hidden
-                  className="inline-block rounded-full"
-                  style={{
-                    width: 14,
-                    height: 14,
-                    background: "radial-gradient(circle at 35% 30%, #ffe08a, #e0a020)",
-                    boxShadow: "inset 0 0 0 1.5px rgba(255,255,255,.5)",
-                  }}
-                />
-                {tokens}
-              </>
-            )}
-          </Link>
-        )}
-
-        {/* 베타 의견 쪽지 — 회원에게만. 불편한 걸 말할 곳이 없어 그냥 안 쓰게 되는 게
-            베타에서 가장 아쉬운 일이라, 토큰(아이디) 옆에 늘 보이게 둔다. */}
-        {!guest && (
-          <Link
-            href="/feedback"
-            aria-label="베타 의견 남기기"
-            className="fixed left-[7.5rem] top-4 z-10 flex items-center gap-1 rounded-full bg-white/85 px-3.5 py-2 text-sm font-extrabold text-neutral-700 shadow backdrop-blur transition hover:bg-white"
-            style={SAFE_TOP_LEFT}
-          >
-            📝 <span className="hidden sm:inline">의견 남기기</span>
-          </Link>
+            <Link
+              href="/settings"
+              aria-label={master ? "관리자" : balanceView(creditsLeft, tokens).label}
+              className="flex items-center gap-1 rounded-full bg-white/85 px-3.5 py-2 text-sm font-extrabold text-neutral-700 shadow backdrop-blur transition hover:bg-white"
+            >
+              {master ? "👑 관리자" : <BalanceFace creditsLeft={creditsLeft} tokens={tokens} />}
+            </Link>
+            {/* 베타 의견 쪽지 — 회원에게만. 불편한 걸 말할 곳이 없어 그냥 안 쓰게 되는 게
+                베타에서 가장 아쉬운 일이라, 잔액 옆에 늘 보이게 둔다. */}
+            <Link
+              href="/feedback"
+              aria-label="베타 의견 남기기"
+              className="flex items-center gap-1 rounded-full bg-white/85 px-3.5 py-2 text-sm font-extrabold text-neutral-700 shadow backdrop-blur transition hover:bg-white"
+            >
+              📝 <span className="hidden sm:inline">의견 남기기</span>
+            </Link>
+          </div>
         )}
 
         {/* 설정(⚙️) — 회원은 전체 설정, 게스트는 스킨(나라)만 바꿀 수 있다. */}

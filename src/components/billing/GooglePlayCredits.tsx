@@ -19,7 +19,8 @@ import { ParentCheck } from "@/components/pay/ParentCheck";
 import { newParentQuestion, type ParentQuestion } from "@/components/billing/GooglePlayBuy";
 import { EMPTY_WALLET, walletNote, type CreditWallet } from "@/lib/credit-wallet";
 import { loadCreditWallet } from "@/lib/credit-wallet-client";
-import { CREDITS_CHANGED_EVENT, buyOnPlay, loadPlayStatus, type PlayStatus } from "@/lib/google-play-client";
+import { CREDITS_CHANGED_EVENT } from "@/lib/billing-sync-gate";
+import { buyOnPlay, loadPlayStatus, type PlayStatus } from "@/lib/google-play-client";
 import { creditProductAt } from "@/lib/google-play-products";
 import { creditsText, won, type CreditPack } from "@/lib/plans";
 

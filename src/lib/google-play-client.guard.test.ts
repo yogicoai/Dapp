@@ -17,6 +17,7 @@ const read = (rel: string) => readFileSync(new URL(rel, SRC), "utf8");
 const CLIENT_FILES = [
   "components/billing/GooglePlayBuy.tsx",
   "components/billing/GooglePlayCredits.tsx",
+  "components/billing/MyBalance.tsx",
   "lib/google-play-client.ts",
   "lib/credit-wallet-client.ts",
   "components/BillingSync.tsx",

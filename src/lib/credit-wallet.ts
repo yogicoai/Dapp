@@ -69,3 +69,25 @@ export function walletNote(w: CreditWallet, now: number): string | null {
   if (soon) return `${creditsText(soon.credits)}이 곧 사라져요 · ${kstDateText(soon.at)}까지 써 주세요`;
   return `${kstDateText(w.lots[0].expiresAt)}까지 쓸 수 있어요`;
 }
+
+const grouped = (n: number) => String(Math.max(0, Math.round(n))).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+
+/** 화면 위쪽 잔액(홈·설정·가족) — 산 크레딧과, 남아 있을 때만 예전 토큰. 단위가 달라 더하지 않는다. */
+export type BalanceView = {
+  /** "50" · 아직 못 읽었으면 "…" */
+  credits: string;
+  /** 토큰이 남아 있을 때만 "30" */
+  tokens: string | null;
+  /** 화면 읽기용 한 줄 */
+  label: string;
+};
+
+export function balanceView(creditsLeft: number | null, tokens: number): BalanceView {
+  const t = Number.isFinite(tokens) && tokens > 0 ? grouped(tokens) : null;
+  const c = creditsLeft === null ? "…" : grouped(creditsLeft);
+  return {
+    credits: c,
+    tokens: t,
+    label: `내 크레딧 ${creditsLeft === null ? "확인 중" : `${c}개`}${t ? `, 토큰 ${t}개` : ""}`,
+  };
+}

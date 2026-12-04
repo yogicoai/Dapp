@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 
-import { EMPTY_WALLET, canBuyBook, canBuyDraw, creditCostsOf, expiringSoon, walletFromRows, walletNote } from "./credit-wallet.ts";
+import { EMPTY_WALLET, balanceView, canBuyBook, canBuyDraw, creditCostsOf, expiringSoon, walletFromRows, walletNote } from "./credit-wallet.ts";
 import { CREDIT_VALID_MONTHS, DEFAULT_CREDIT_COSTS } from "./plans.ts";
 
 const NOW = Date.parse("2026-12-04T03:00:00Z");
@@ -53,6 +53,35 @@ describe("산 크레딧 주머니", () => {
     assert.equal(expiringSoon(late, NOW), null);
     assert.match(walletNote(late, NOW) ?? "", /까지 쓸 수 있어요$/);
     assert.equal(walletNote(EMPTY_WALLET, NOW), null);
+  });
+});
+
+describe("화면 위쪽 잔액 — 산 크레딧이 보이고, 예전 토큰과 더하지 않는다(2026-12-04)", () => {
+  it("크레딧과 토큰을 따로 보인다 — 토큰은 남아 있을 때만", () => {
+    assert.deepEqual(balanceView(50, 30), { credits: "50", tokens: "30", label: "내 크레딧 50개, 토큰 30개" });
+    assert.deepEqual(balanceView(50, 0), { credits: "50", tokens: null, label: "내 크레딧 50개" });
+    assert.deepEqual(balanceView(0, 0), { credits: "0", tokens: null, label: "내 크레딧 0개" });
+    assert.equal(balanceView(1050, 0).credits, "1,050");
+  });
+  it("아직 못 읽었으면 0 이 아니라 …", () => {
+    assert.deepEqual(balanceView(null, 30), { credits: "…", tokens: "30", label: "내 크레딧 확인 중, 토큰 30개" });
+  });
+  const src = (rel: string) => readFileSync(new URL(rel, import.meta.url), "utf8").replace(/\r\n/g, "\n");
+  it("홈·설정·가족 화면이 같은 잔액을 쓴다", () => {
+    assert.match(src("../app/page.tsx"), /useCreditsLeft\(master \? null : memberUid\)/);
+    assert.match(src("../app/page.tsx"), /<BalanceFace creditsLeft=\{creditsLeft\} tokens=\{tokens\} \/>/);
+    assert.match(src("../app/settings/page.tsx"), /useCreditsLeft\(master \? null : uid\)/);
+    assert.match(src("../components/family/AlbumView.tsx"), /<BalanceFace creditsLeft=\{wallet\?\.left \?\? 0\} tokens=\{tokens\} word=\{false\} \/>/);
+  });
+  it("사거나 동기화가 끝나면 다시 읽고, 못 읽으면 앞서 본 수를 0 으로 덮지 않는다", () => {
+    const s = src("../components/billing/MyBalance.tsx");
+    for (const ev of ["CREDITS_CHANGED_EVENT", "PLAN_REFRESH_EVENT"]) {
+      assert.ok(s.includes(`window.addEventListener(${ev}, read)`), ev);
+      assert.ok(s.includes(`window.removeEventListener(${ev}, read)`), ev);
+    }
+    assert.match(s, /if \(alive && w\) setSeen/);
+    assert.match(src("./credit-wallet-client.ts"), /if \(lots\.error\) return null;/);
+    assert.match(src("./google-play-client.ts"), /window\.dispatchEvent\(new Event\(CREDITS_CHANGED_EVENT\)\)/);
   });
 });
 
