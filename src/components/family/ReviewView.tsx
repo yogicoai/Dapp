@@ -9,7 +9,7 @@
  */
 
 import { useRef } from "react";
-import { drawPrice, type FamilyMember } from "@/lib/family";
+import { drawPrice, type FamilyMember, type DrawCredits } from "@/lib/family";
 import type { ChildPrefs } from "@/lib/prefs";
 import { displayName, looksSummary, objectOf, paperStyle, type Colors, type Job } from "./family-ui";
 import { FaceAvatar, PortraitImg } from "./Figures";
@@ -26,6 +26,7 @@ export function ReviewView({
   idx,
   master,
   freeDraws = 0,
+  wallet,
   onPick,
   onAccept,
   onAcceptAll,
@@ -43,6 +44,8 @@ export function ReviewView({
   master: boolean;
   /** 관리실이 더해 준 무료 생성 남은 횟수 — 쿠키가 드는 그리기에 먼저 쓴다(lib/family drawPrices) */
   freeDraws?: number;
+  /** 산 크레딧(lib/credit-wallet) — 무료 생성 다음에 쓴다. 관리자·크레딧 없음이면 안 준다 */
+  wallet?: DrawCredits;
   onPick: (i: number) => void;
   /** which: 'draft' 새 그림 / 'prev' 앞 그림으로 고정 */
   onAccept: (id: string, which: "draft" | "prev") => void;
@@ -70,7 +73,7 @@ export function ReviewView({
   const note = !busy && job?.status === "done" && m.draft ? job.note : undefined;
   const pendingCount = people.filter((p) => p.draft && jobs[p.id]?.status !== "drawing" && jobs[p.id]?.status !== "wait").length;
   const sum = looksSummary(m, child);
-  const { cost, free } = drawPrice(m.draws, master ? 0 : freeDraws);
+  const { cost, free, credits } = drawPrice(m.draws, master ? 0 : freeDraws, wallet);
   const name = displayName(m);
 
   const heading = busy
@@ -272,7 +275,7 @@ export function ReviewView({
                 다시 그리기
               </SoftButton>
             )}
-            <span className="text-center text-xs font-bold text-neutral-500">{costText(cost, master, free)}</span>
+            <span className="text-center text-xs font-bold text-neutral-500">{costText(cost, master, free, credits)}</span>
           </div>
           {confirmed ? (
             <BigButton

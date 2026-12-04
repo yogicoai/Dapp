@@ -19,7 +19,7 @@
  */
 
 import { useId, useRef, useState, type ReactNode } from "react";
-import { BEST_FRIEND_LABEL, drawPrice, showsOnHome, type FamilyMember } from "@/lib/family";
+import { BEST_FRIEND_LABEL, drawPrice, showsOnHome, type FamilyMember, type DrawCredits } from "@/lib/family";
 import { displayName, objectOf, ourChildHint, type Colors } from "./family-ui";
 import { PortraitImg } from "./Figures";
 import { NextIcon, Silhouette } from "./icons";
@@ -34,6 +34,7 @@ export function MemberSheet({
   family,
   master,
   freeDraws = 0,
+  wallet,
   looksPicked,
   onClose,
   onReview,
@@ -58,6 +59,8 @@ export function MemberSheet({
   master: boolean;
   /** 관리실이 더해 준 무료 생성 남은 횟수 — 쿠키가 드는 그리기에 먼저 쓴다(lib/family drawPrices) */
   freeDraws?: number;
+  /** 산 크레딧(lib/credit-wallet) — 무료 생성 다음에 쓴다. 관리자·크레딧 없음이면 안 준다 */
+  wallet?: DrawCredits;
   onClose: () => void;
   onReview: () => void;
   onRedraw: () => void;
@@ -83,7 +86,7 @@ export function MemberSheet({
   const [reporting, setReporting] = useState(false);
   const pic = m.draft ?? m.portrait;
   // 관리실이 더해 준 무료 생성이 있으면 쿠키 대신 그걸 쓴다
-  const { cost, free } = drawPrice(m.draws, master ? 0 : freeDraws);
+  const { cost, free, credits } = drawPrice(m.draws, master ? 0 : freeDraws, wallet);
   const name = displayName(m);
   const fixedOrDrawn = Boolean(m.portrait || m.draft);
   const friend = m.role === "friend";
@@ -261,7 +264,7 @@ export function MemberSheet({
         {!fixedOrDrawn && (
           <BigButton colors={colors} onClick={onFix}>
             얼굴 고정하기
-            <CookiePill colors={colors} text={master ? "관리자 0개" : free ? "무료 생성" : `쿠키 ${cost}개`} />
+            <CookiePill colors={colors} text={master ? "관리자 0개" : free ? "무료 생성" : credits ? `크레딧 ${credits}개` : `쿠키 ${cost}개`} />
           </BigButton>
         )}
         <div className="mt-1 flex flex-col gap-2">
@@ -269,7 +272,7 @@ export function MemberSheet({
             <Action
               icon="/icons/func-remake.webp"
               label="다시 그리기"
-              right={costText(cost, master, free)}
+              right={costText(cost, master, free, credits)}
               onClick={onRedraw}
               colors={colors}
             />

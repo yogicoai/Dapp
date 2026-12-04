@@ -28,6 +28,8 @@ import { placeVisits } from "@/lib/page-camera";
 import { detectBookScale, shrunkPages } from "@/lib/scale-lock";
 import { loadSession, spendTokens, spendTokensEntry } from "@/lib/auth";
 import { canCreateWith, CREATE_LOCKED_MESSAGE } from "@/lib/create-access";
+import { EMPTY_WALLET, canBuyBook, type CreditWallet } from "@/lib/credit-wallet";
+import { loadCreditWallet } from "@/lib/credit-wallet-client";
 import { loadBookCredits } from "@/lib/member-credits-client";
 import { loadCreditBudget } from "@/lib/promo-client";
 import { loadMyPlanKey } from "@/lib/member-plan-client";
@@ -1026,6 +1028,8 @@ export default function CreatePage() {
    * 있으면 새 대본을 받을 때 1권을 쓰고, 서버가 그 동화 한 권 값(대본 + 그림)을 쿠키로 채운 뒤 예전처럼 값을 받는다.
    */
   const [bookCredits, setBookCredits] = useState(0);
+  /** 산 크레딧(구글 결제 2단계, 2026-12-04) — 가족 패스 몫·동화 크레딧을 다 쓴 뒤 1권 값만큼 쓴다. 깎는 건 서버(charge_story_credit)뿐. */
+  const [creditWallet, setCreditWallet] = useState<CreditWallet>(EMPTY_WALLET);
   /** 이번 동화에 크레딧이 채워 준 쿠키 — 대본·그림 화면에 한 줄 알린다(새 대본을 만들면 지운다) */
   const [creditTopup, setCreditTopup] = useState<number | null>(null);
   const [bookCount, setBookCount] = useState(0);
@@ -1044,13 +1048,15 @@ export default function CreatePage() {
       if (!s.isMaster) {
         const key = await loadMyPlanKey(s.uid);
         if (!alive) return;
-        const credits = await loadBookCredits();
+        const [credits, wallet] = await Promise.all([loadBookCredits(), loadCreditWallet()]);
+        const walletOk = canBuyBook(wallet);
         // 요금제가 없어도 동화 크레딧(요기보 구매 시리얼·관리실 보상)이 있거나, 그 크레딧으로 시작한 책을 마무리하는 중이면 연다.
         // 한도는 서버 문지기(credit_gate)가 깎는다 — lib/create-access-server(2026-10-22)
-        const finishing = credits > 0 ? false : (await loadCreditBudget()).storyLive;
+        const finishing = credits > 0 || walletOk ? false : (await loadCreditBudget()).storyLive;
         if (!alive) return;
-        setPlanLocked(!canCreateWith(false, key ? { plan: key, ends_at: null } : null, Date.now()) && credits <= 0 && !finishing);
+        setPlanLocked(!canCreateWith(false, key ? { plan: key, ends_at: null } : null, Date.now()) && credits <= 0 && !walletOk && !finishing);
         setBookCredits(credits);
+        setCreditWallet(wallet);
       }
       // 권수 상한 확인용 — 숫자만 센다. 예전엔 책을 통째로 받아 세느라(삽화 포함)
       // 만들기 화면을 열 때마다 수십 MB가 오갔다.
@@ -1463,7 +1469,14 @@ export default function CreatePage() {
    * 버튼을 먼저 막고 있어서, 서버만 면제해 봐야 잔액이 바닥나면 못 만들었다.
    * 여기서도 같이 면제해야 실제로 계속 만들 수 있다.
    */
-  const shortOnTokens = !master && tokens < scriptCost && bookCredits <= 0;
+  /**
+   * 이번 '대본 만들기'에 산 크레딧을 쓰나 — 새로 만들 수 있는 동화가 없고 쿠키도 한 권 값이 안 될 때만.
+   * (쿠키가 한 권 값만큼 있으면 쿠키를 쓴다 — 크레딧은 손님이 돈 낸 것이라 마지막에 쓴다.)
+   */
+  const useWallet =
+    !master && bookCredits <= 0 && tokens < scriptCost + (IMAGES_ENABLED ? imageCost : 0) && canBuyBook(creditWallet);
+  const bookPrice = creditWallet.costs.book;
+  const shortOnTokens = !master && tokens < scriptCost && bookCredits <= 0 && !useWallet;
   /** 이번 '대본 만들기'에 동화 크레딧을 쓰나 — 새 줄거리에만(끊긴 줄거리로 이어 쓰면 값이 이미 나갔을 수 있어 서버가 정한다) */
   const useBookCredit = !master && bookCredits > 0;
 
@@ -2722,6 +2735,8 @@ export default function CreatePage() {
         ...(anchor ? { paidOutline: anchor } : {}),
         // 동화 크레딧 — 새 대본에만. 서버(charge_story)가 새 줄거리일 때만 1권을 쓰고 한 권 값을 쿠키로 채운다.
         ...(!again && useBookCredit ? { useBookCredit: true } : {}),
+        // 산 크레딧 — 화면이 보여 준 값(bookPrice)보다 비싸면 서버가 멈춘다. 새 줄거리일 때만 쓴다.
+        ...(!again && useWallet ? { creditMax: bookPrice } : {}),
       }),
       signal,
     });
@@ -2754,14 +2769,27 @@ export default function CreatePage() {
      * 아직 SQL 을 안 돌린 DB 면 charge 가 없다 — 그때만 예전처럼 여기서 깎는다(처음 대본만).
      */
     const charge = data.charge as
-      | { charged: number; rewrites: number; tokens: number; credit_used?: boolean; credit_left?: number; topup?: number }
+      | {
+          charged: number;
+          rewrites: number;
+          tokens: number;
+          credit_used?: boolean;
+          credit_left?: number;
+          topup?: number;
+          credits_used?: number;
+          wallet_left?: number;
+        }
       | null
       | undefined;
     if (charge) {
       setTokens(charge.tokens);
       setStoryRewrites(charge.rewrites);
-      // 동화 크레딧을 썼다 — 남은 권수를 맞추고, 채워 준 쿠키를 알린다(그림 값도 그 쿠키로 낸다)
-      if (charge.credit_used) {
+      if (typeof charge.credits_used === "number") {
+        // 산 크레딧으로 시작했다 — 묶음별 남은 수까지 다시 읽는다(못 읽어도 다음에 열 때 맞는다)
+        void loadCreditWallet().then(setCreditWallet);
+        setCreditTopup(typeof charge.topup === "number" ? charge.topup : 0);
+      } else if (charge.credit_used) {
+        // 동화 크레딧을 썼다 — 남은 권수를 맞추고, 채워 준 쿠키를 알린다(그림 값도 그 쿠키로 낸다)
         const left = charge.credit_left;
         setBookCredits((n) => (typeof left === "number" ? left : Math.max(0, n - 1)));
         setCreditTopup(typeof charge.topup === "number" ? charge.topup : 0);
@@ -4297,7 +4325,7 @@ export default function CreatePage() {
               {CREATE_LOCKED_MESSAGE}
             </h2>
             <p className="mt-2 break-keep text-sm font-medium leading-relaxed text-neutral-500">
-              결제는 곧 열려요. 그동안 세계명작·전래동화는 마음껏 들을 수 있어요.
+              가족 패스나 크레딧은 요금제 화면에서 볼 수 있어요. 세계명작·전래동화는 그대로 들을 수 있어요.
             </p>
             <div className="mt-5 flex flex-col gap-2">
               <button
@@ -4375,7 +4403,13 @@ export default function CreatePage() {
         */}
         {chargeAsk === "script" && (
           <ChargeConfirm
-            title={useBookCredit && !resumePlot ? "새로 만들 수 있는 동화 1권을 써요" : `토큰 ${scriptCost}개가 나가요`}
+            title={
+              useBookCredit && !resumePlot
+                ? "새로 만들 수 있는 동화 1권을 써요"
+                : useWallet
+                  ? `크레딧 ${bookPrice}개를 써요`
+                  : `토큰 ${scriptCost}개가 나가요`
+            }
             lines={
               useBookCredit && !resumePlot
                 ? [
@@ -4383,7 +4417,16 @@ export default function CreatePage() {
                     `새로 만들 수 있는 동화 1권(가족 패스 이번 달 몫·동화 크레딧)을 쓰고, 이 동화 한 권 값(대본 ${scriptCost}개${IMAGES_ENABLED ? ` + 그림 ${imageCost}개` : ""} 토큰)을 채워 드려요.`,
                     `새로 만들 수 있는 동화 ${bookCredits}권 남음 · 내 잔액 ${tokens}개`,
                   ]
-                : [
+                : useWallet
+                  ? [
+                      // 끊긴 줄거리로 이어 쓸 때도 값이 아직 안 나갔으면 크레딧을 쓴다 — 토큰이라고 말하지 않는다
+                      resumePlot
+                        ? "아까 지은 줄거리로 대본을 이어서 써요. 그때 값이 이미 나갔다면 다시 받지 않아요."
+                        : "줄거리를 짓고 대본까지 한 번에 써요.",
+                      `크레딧 ${bookPrice}개로 동화 1권을 만들어요${IMAGES_ENABLED ? "(대본과 그림 값이 다 들어 있어요)" : ""}. 대본이 만들어지지 않으면 크레딧은 돌아와요.`,
+                      `내 크레딧 ${creditWallet.left}개 → 쓴 뒤 ${creditWallet.left - bookPrice}개`,
+                    ]
+                  : [
                     resumePlot
                       ? "아까 지은 줄거리로 대본을 이어서 써요. 그때 대본 값이 이미 나갔다면 다시 받지 않아요."
                       : "줄거리를 짓고 대본까지 한 번에 써요.",
@@ -4727,8 +4770,17 @@ export default function CreatePage() {
                 <p className="rounded-2xl bg-neutral-100 px-4 py-3 text-sm font-extrabold text-neutral-700">
                   {pageCount}장면으로 만들어요
                   <span className="ml-2 text-[11px] font-bold text-neutral-400">
-                    · <b className="text-neutral-600">대본 {scriptCost}개</b>
-                    {IMAGES_ENABLED ? ` + 그림 ${imageCost}개` : ""} 토큰
+                    {useWallet ? (
+                      <>
+                        · <b className="text-neutral-600">크레딧 {bookPrice}개</b>
+                        {IMAGES_ENABLED ? " (대본·그림 모두)" : ""}
+                      </>
+                    ) : (
+                      <>
+                        · <b className="text-neutral-600">대본 {scriptCost}개</b>
+                        {IMAGES_ENABLED ? ` + 그림 ${imageCost}개` : ""} 토큰
+                      </>
+                    )}
                   </span>
                 </p>
               </div>
@@ -4847,7 +4899,7 @@ export default function CreatePage() {
                       void makeScript();
                     }}
                   >
-                    대본 만들기 ✍️{master ? "" : useBookCredit && !resumePlot ? " · 동화 크레딧 1권" : ` · 토큰 ${scriptCost}개`}
+                    대본 만들기 ✍️{master ? "" : useBookCredit && !resumePlot ? " · 동화 크레딧 1권" : useWallet ? ` · 크레딧 ${bookPrice}개` : ` · 토큰 ${scriptCost}개`}
                   </BigButton>
                 </div>
                 <p className="flex items-center justify-center gap-1 break-keep text-center text-[11px] font-medium leading-relaxed text-neutral-500">
@@ -4857,8 +4909,10 @@ export default function CreatePage() {
                       ? "관리자는 토큰이 들지 않아요."
                       : useBookCredit && !resumePlot
                         ? `새로 만들 수 있는 동화가 ${bookCredits}권 남았어요 — 이 동화에 1권을 쓰고, 대본·그림 값을 채워 드려요.`
-                        : `지금은 대본 값 ${scriptCost}개만 나가요 (내 잔액 ${tokens}개).`}
-                    {IMAGES_ENABLED && !master && !(useBookCredit && !resumePlot) && ` 그림 값 ${imageCost}개는 대본을 읽어 본 뒤 그릴 때 내요.`}
+                        : useWallet
+                          ? `크레딧 ${bookPrice}개로 동화 1권을 만들어요. 내 크레딧은 ${creditWallet.left}개예요.`
+                          : `지금은 대본 값 ${scriptCost}개만 나가요 (내 잔액 ${tokens}개).`}
+                    {IMAGES_ENABLED && !master && !(useBookCredit && !resumePlot) && !useWallet && ` 그림 값 ${imageCost}개는 대본을 읽어 본 뒤 그릴 때 내요.`}
                   </span>
                 </p>
                 {resumePlot ? (
@@ -4885,12 +4939,12 @@ export default function CreatePage() {
                 ) : makeBlock === "tokens" ? (
                   <div className="flex flex-col items-center">
                     <p className="break-keep text-center text-xs font-bold text-red-600">토큰이 부족해요.</p>
-                    {/* 결제는 아직 없다 — '충전'을 약속하지 않고 요금제를 미리 보여 준다. 손가락 크기(44px) 링크. */}
+                    {/* 사는 곳은 안드로이드 앱의 요금제 화면(구글 결제) — 웹에서는 안내만 나온다. 손가락 크기(44px) 링크. */}
                     <Link
                       href="/plans"
                       className="inline-flex min-h-11 items-center rounded-full px-3 text-xs font-extrabold text-neutral-600 underline underline-offset-2"
                     >
-                      요금제 미리 보기 ›
+                      요금제·크레딧 보기 ›
                     </Link>
                   </div>
                 ) : null}
@@ -5258,12 +5312,12 @@ export default function CreatePage() {
                         이 이야기는 이레 동안 보관돼요. 그 안에 이어서 그리실 수 있어요.
                       </span>
                       <br />
-                      {/* 결제는 아직 없다 — '충전'을 약속하지 않고 요금제를 미리 보여 준다. 손가락 크기(44px) 링크. */}
+                      {/* 사는 곳은 안드로이드 앱의 요금제 화면(구글 결제) — 웹에서는 안내만 나온다. 손가락 크기(44px) 링크. */}
                       <Link
                         href="/plans"
                         className="inline-flex min-h-11 items-center rounded-full px-3 font-extrabold text-neutral-600 underline underline-offset-2"
                       >
-                        요금제 미리 보기 ›
+                        요금제·크레딧 보기 ›
                       </Link>
                     </p>
                   ) : (
@@ -5271,7 +5325,7 @@ export default function CreatePage() {
                       {master
                         ? "관리자는 토큰이 들지 않아요"
                         : creditTopup !== null
-                          ? `동화 크레딧으로 채워 드린 쿠키로 그림 값 ${illustrationCost(story.pages.length, pricing)}개를 내요 (내 잔액 ${tokens}개)`
+                          ? `채워 드린 쿠키로 그림 값 ${illustrationCost(story.pages.length, pricing)}개를 내요 (내 잔액 ${tokens}개)`
                           : `그림을 그리면 토큰 ${illustrationCost(story.pages.length, pricing)}개가 더 들어요 (내 잔액 ${tokens}개)`}
                       <br />
                       {drawNotice(story.pages.length)} · 그동안 명작·전래동화를 읽고 계셔도 돼요

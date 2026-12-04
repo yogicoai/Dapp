@@ -209,7 +209,9 @@ function CreditEditor({ data, reload }: { data: OfferAdminResponse; reload: () =
           </div>
         ) : null}
         <p className="mt-3 break-keep text-[12px] font-medium leading-relaxed text-[#8b95a1]">
-          저장하면 값이 싼 묶음부터 정리돼요. 요금제 화면에는 이 순서대로 보여요.
+          저장하면 값이 싼 묶음부터 정리돼요. 요금제 화면에는 이 순서대로 보여요. 앱에서 실제로 받는 값은 플레이 콘솔의 상품
+          값이에요(싼 묶음부터 credit_pack_1·2·3) — 값을 바꾸면 플레이 콘솔의 값과 이름도 같이 바꿔 주세요. 네 번째 묶음부터는
+          앱에서 살 수 없어요.
         </p>
       </Card>
 

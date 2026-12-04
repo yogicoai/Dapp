@@ -84,6 +84,8 @@ export type PortraitInput = {
   styleRef?: string;
   /** 화면이 보여 준 값 — 실제 값이 더 크면 깎지 않고 409(price)로 돌려준다 */
   expectedCost?: number;
+  /** 산 크레딧으로 그릴 때 화면이 보여 준 크레딧 값 — 실제 값이 더 크면 받지 않고 409(price). 없으면 크레딧을 쓰지 않는다. */
+  creditCost?: number;
   /**
    * 펜선 또렷한 수채화로 그린다(아래 PENLINE). 서버(api/family/portrait)는 모든 회원에게 켜고, fe 만 비교용으로 끌 수 있다.
    * 없거나 false 면 예전 수채화 글 그대로다(이 파일만 놓고 보면 기본은 수채화 — 켜는 쪽은 라우트).

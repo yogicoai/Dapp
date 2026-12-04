@@ -40,10 +40,22 @@ export function subscriptionProductOfPlan(plan: "monthly" | "yearly"): string {
 }
 
 /**
- * 지금 파는 상품 — 1단계(2026-11-26 사장님 "구독·스타트팩 먼저"). 크레딧 묶음은 2단계(잔액·1년 만료·알림과 함께).
+ * 지금 파는 상품 — 1단계(2026-11-26 구독·스타트팩) + 2단계(2026-12-04 크레딧 묶음, supabase-credit-packs.sql).
  * 서버는 이 목록 밖 상품의 구매 토큰을 받지 않는다(확정하지 않으면 구글이 3일 뒤 돌려준다).
  */
-export const SELLING_NOW: readonly string[] = ["family_pass", "family_pass_yearly", "starter_pack"];
+export const SELLING_NOW: readonly string[] = [
+  "family_pass",
+  "family_pass_yearly",
+  "starter_pack",
+  "credit_pack_1",
+  "credit_pack_2",
+  "credit_pack_3",
+];
+
+/** 관리실 크레딧 묶음의 몇 번째(0부터) → 플레이 상품 ID. 플레이에 없는 순서면 null(단추를 안 보인다). */
+export function creditProductAt(index: number): string | null {
+  return GOOGLE_PLAY_PRODUCTS.find((p) => p.kind === "credit" && p.creditPackIndex === index)?.productId ?? null;
+}
 
 export function isSellingNow(productId: unknown): productId is string {
   return typeof productId === "string" && SELLING_NOW.includes(productId);
@@ -54,13 +66,13 @@ export function isPurchaseToken(v: unknown): v is string {
   return typeof v === "string" && v.length >= 20 && v.length <= 1000 && /^[A-Za-z0-9._\-:]+$/.test(v);
 }
 
-/** 플레이 스토어 정기 결제 관리 화면 — 해지·결제 수단 바꾸기는 여기서(우리 앱이 대신할 수 없다) */
 /** 플레이 스토어의 우리 앱 페이지 — 웹 요금제 화면의 '앱에서 결제하기'(웹은 결제를 받지 않는다, 2026-11-30). */
 export const PLAY_STORE_APP_URL = "https://play.google.com/store/apps/details?id=kr.yogico.voicestory";
 
 /** 구글 플레이 정기 결제 목록(상품을 모를 때 — 탈퇴 화면·계정 삭제 안내). 앱 밖 웹에서도 열린다. */
 export const PLAY_SUBSCRIPTIONS_URL = "https://play.google.com/store/account/subscriptions";
 
+/** 플레이 스토어 정기 결제 관리 화면 — 해지·결제 수단 바꾸기는 여기서(우리 앱이 대신할 수 없다) */
 export function playSubscriptionsUrl(productId: string, packageName: string): string {
   return `https://play.google.com/store/account/subscriptions?sku=${encodeURIComponent(productId)}&package=${encodeURIComponent(packageName)}`;
 }

@@ -24,6 +24,7 @@ export function LooksChangedSheet({
   diff,
   cost,
   free = false,
+  credits = 0,
   master,
   tokens,
   onRedraw,
@@ -37,6 +38,8 @@ export function LooksChangedSheet({
   cost: number;
   /** 관리실이 더해 준 무료 생성으로 그린다(cost 는 0) */
   free?: boolean;
+  /** 산 크레딧으로 그리면 그 값(0 이면 크레딧을 쓰지 않는다) */
+  credits?: number;
   master: boolean;
   tokens: number;
   onRedraw: () => void;
@@ -101,7 +104,7 @@ export function LooksChangedSheet({
       <div className="mt-[18px] w-full">
         <BigButton colors={colors} onClick={onRedraw} disabled={short}>
           지금 다시 그리기
-          <CookiePill colors={colors} text={costText(cost, master, free)} />
+          <CookiePill colors={colors} text={costText(cost, master, free, credits)} />
         </BigButton>
       </div>
       <button

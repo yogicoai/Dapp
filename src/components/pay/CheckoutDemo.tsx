@@ -166,8 +166,8 @@ export function CheckoutDemo({
     return (
       <PayShell>
         <NoticeCard
-          title="앱에서는 곧 바로 결제할 수 있어요"
-          body="지금은 요금제를 둘러볼 수 있어요. 결제가 열리면 이 앱에서 바로 살 수 있어요."
+          title="요금제 화면에서 결제할 수 있어요"
+          body="가족 패스·스타트팩·크레딧은 요금제 화면의 단추로 구글 플레이에서 바로 살 수 있어요."
         >
           <BigLink href="/plans" colors={colors} replace>
             요금제 보기

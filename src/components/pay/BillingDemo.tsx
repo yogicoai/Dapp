@@ -21,6 +21,7 @@ import { loadSession } from "@/lib/auth";
 import { PAY_DEMO, clearDemoState, readDemoState, receiptName, type DemoState } from "@/lib/pay-demo";
 import { useAppShell } from "@/lib/app-shell-client";
 import { GooglePlayManageCard } from "@/components/billing/GooglePlayBuy";
+import { CreditBalance } from "@/components/billing/GooglePlayCredits";
 import {
   CREDIT_EXTRAS_TEXT,
   DEFAULT_PLAN_TERMS,
@@ -108,6 +109,7 @@ export function BillingDemo({ terms = DEFAULT_PLAN_TERMS }: { terms?: PlanTerms 
         {top}
         <h1 className="sr-only">내 결제·구독</h1>
         <GooglePlayManageCard />
+        <CreditBalance className="bg-white" />
         <SiteFooter compact />
       </PayShell>
     );
@@ -117,10 +119,12 @@ export function BillingDemo({ terms = DEFAULT_PLAN_TERMS }: { terms?: PlanTerms 
       <PayShell>
         {top}
         <Card className="flex flex-col items-center text-center">
-          <h1 className="break-keep text-[21px] font-extrabold text-neutral-800">아직 쓰는 요금제가 없어요</h1>
+          <h1 className="break-keep text-[21px] font-extrabold text-neutral-800">결제는 안드로이드 앱에서 해요</h1>
           <p className="mt-1.5 break-keep text-[13px] font-medium text-neutral-500">
-            결제는 곧 열려요. 열리면 여기에서 결제·구독을 볼 수 있어요.
+            앱에서 산 가족 패스·스타트팩·크레딧은 같은 계정이면 이 웹사이트에서도 그대로 써요. 결제·구독은 앱의 설정 › 내
+            결제·구독에서 볼 수 있어요.
           </p>
+          <CreditBalance className="mt-4 w-full text-left" />
           <div className="mt-5 w-full">
             <BigLink href="/plans" colors={colors}>
               요금제 보기

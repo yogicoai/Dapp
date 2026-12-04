@@ -14,7 +14,13 @@ import { describe, it } from "node:test";
 const SRC = new URL("../", import.meta.url); // src/
 const read = (rel: string) => readFileSync(new URL(rel, SRC), "utf8");
 
-const CLIENT_FILES = ["components/billing/GooglePlayBuy.tsx", "lib/google-play-client.ts", "components/BillingSync.tsx"];
+const CLIENT_FILES = [
+  "components/billing/GooglePlayBuy.tsx",
+  "components/billing/GooglePlayCredits.tsx",
+  "lib/google-play-client.ts",
+  "lib/credit-wallet-client.ts",
+  "components/BillingSync.tsx",
+];
 const ROUTES = ["app/api/billing/google/verify/route.ts", "app/api/billing/google/sync/route.ts"];
 const SERVER_FILES = [
   ...ROUTES,
@@ -124,6 +130,57 @@ describe("B3-2 구글 결제 창 앞에는 어른 확인이 있다(가족 정책
   });
 });
 
+describe("B3-3 크레딧을 사는 단추도 어른 확인부터 — 맞혀야 결제 창", () => {
+  const src = read("components/billing/GooglePlayCredits.tsx");
+  it("단추는 어른 확인 문제를 낼 뿐, 결제 창은 맞힌 뒤에만", () => {
+    assert.match(src, /onClick=\{\(\) => \{\s*if \(!busy\) setAsk\(\{ product, question: newParentQuestion\(\) \}\);/);
+    assert.match(src, /<ParentCheck[\s\S]*onPass=\{\(\) => \{\s*const \{ product \} = ask;\s*setAsk\(null\);\s*void buy\(product\);/);
+    assert.equal([...src.matchAll(/\bbuyOnPlay\(/g)].length, 1);
+    assert.equal([...src.matchAll(/void buy\(/g)].length, 1);
+  });
+});
+
+describe("B3-3-2 어른 확인 창은 카드 밖(body)에 띄운다 — 카드의 흐림 효과가 fixed 창을 가둔다", () => {
+  for (const f of ["components/billing/GooglePlayBuy.tsx", "components/billing/GooglePlayCredits.tsx"]) {
+    it(f, () => assert.match(read(f), /createPortal\(\s*<ParentCheck[\s\S]*?\/>,\s*document\.body,\s*\)/));
+  }
+});
+
+describe("B3-4 크레딧을 주고 쓰는 DB 함수(22번 SQL)", () => {
+  const sql = readFileSync(new URL("../supabase-credit-packs.sql", SRC), "utf8").replace(/\r\n/g, "\n");
+  const body = (fn: string) => {
+    const start = sql.indexOf(`create or replace function public.${fn}(`);
+    assert.ok(start >= 0, `${fn} 가 없다`);
+    const end = sql.indexOf("end; $$;", start);
+    return { body: sql.slice(start, end), after: sql.slice(end, end + 600) };
+  };
+  it("주는 함수는 서버 열쇠가 있어야 돈다 · 비회원에게 안 연다", () => {
+    for (const fn of ["google_play_apply_credits", "google_play_my_purchases"]) {
+      const f = body(fn);
+      assert.match(f.body, /if not public\.billing_server_ok\(p_key\) then\s*\n\s*raise exception '권한이 없습니다\.' using errcode = '42501';/);
+      assert.match(f.after, /from public, anon;/);
+      assert.ok(!/to anon/.test(f.after));
+    }
+  });
+  it("크레딧을 깎고 되돌리는 안쪽 함수는 앱 역할 누구도 못 부른다", () => {
+    for (const fn of ["credit_take", "credit_give_back"]) {
+      assert.match(body(fn).after, new RegExp(`revoke all on function public\\.${fn}\\([^)]*\\) from public, anon, authenticated;`));
+      assert.ok(!new RegExp(`grant execute on function public\\.${fn}`).test(sql), fn);
+    }
+  });
+  it("회원은 표를 읽기만 한다(구매 토큰 칸은 못 읽는다)", () => {
+    const grants = [...sql.matchAll(/grant ([a-z]+)[^;]* on public\.credit_(?:lots|spends) to ([a-z]+);/g)].map((m) => `${m[1]}:${m[2]}`);
+    assert.deepEqual(grants, ["select:authenticated", "select:authenticated"]);
+    assert.ok(!/grant select \([^)]*purchase_token/.test(sql));
+  });
+  it("관리실 읽기는 관리자만", () => {
+    assert.match(body("master_member_wallet").body, /if not public\.is_master_user\(\) then/);
+  });
+  it("화면 파일은 주는 함수를 모른다", () => {
+    for (const f of CLIENT_FILES) assert.ok(!read(f).includes("google_play_apply_credits"), f);
+  });
+});
+
 describe("B4 요금제 화면은 앱 안에서만 구글 결제 단추를 그린다", () => {
   const plans = read("components/pay/PlansView.tsx");
   it("단추 둘(가족 패스 · 스타트팩), 둘 다 inApp 갈래 안", () => {
@@ -132,7 +189,11 @@ describe("B4 요금제 화면은 앱 안에서만 구글 결제 단추를 그린
     for (const m of plans.matchAll(/\{inApp \? \(\s*<div className="mt-5">\s*(?:\{\/\*[\s\S]*?\*\/\}\s*)?<GooglePlayBuy/g)) assert.ok(m);
     assert.equal([...plans.matchAll(/\{inApp \? \(\s*<div className="mt-5">\s*(?:\{\/\*[\s\S]*?\*\/\}\s*)?<GooglePlayBuy/g)].length, 2);
   });
-  it("지금 파는 상품만 — 크레딧 묶음 단추는 아직 없다", () => {
+  it("크레딧 사기도 앱 안에서만 — 웹은 값과 앱 안내만", () => {
+    assert.equal([...plans.matchAll(/<GooglePlayCredits\b/g)].length, 1);
+    assert.match(plans, /\{inApp \? \(\s*<GooglePlayCredits packs=\{offer\.creditPacks\} \/>\s*\) : \(/);
+  });
+  it("GooglePlayBuy 는 구독 둘·스타트팩만 — 크레딧은 GooglePlayCredits 가 순서로 고른다", () => {
     const ids = [...plans.matchAll(/product=(?:\{[^}]*\}|"[^"]*")/g)].map((m) => m[0]).join(" ");
     assert.match(ids, /family_pass_yearly/);
     assert.match(ids, /family_pass"/);

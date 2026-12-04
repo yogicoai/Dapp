@@ -9,9 +9,10 @@
  * 사진으로 그릴 사람(photoIds)은 이름 옆에 '사진으로'를 단다. 값은 칩으로 그릴 때와 같다(사장님 2026-09-29).
  * 관리실이 더해 준 무료 생성(freeDraws)은 쿠키가 드는 줄에 순서대로 먼저 쓴다 — 그리기 요청도 이 줄 그대로 보낸다
  * (무료 줄은 보낸 값 0, lib/family priceMembers · 사장님 2026-10-19).
+ * 산 크레딧(wallet, 2026-12-04)은 무료 생성 다음에 쓴다 — 모자라는 사람만 쿠키로 보인다.
  */
 
-import { priceMembers, type FamilyMember } from "@/lib/family";
+import { priceMembers, type FamilyMember, type DrawCredits } from "@/lib/family";
 import type { Gender } from "@/lib/prefs";
 import { displayName, type Colors } from "./family-ui";
 import { FaceAvatar } from "./Figures";
@@ -25,6 +26,7 @@ export function ConfirmSheet({
   tokens,
   master,
   freeDraws = 0,
+  wallet,
   variant,
   childGender,
   photoIds,
@@ -40,6 +42,8 @@ export function ConfirmSheet({
   master: boolean;
   /** 관리실이 더해 준 무료 생성 남은 횟수 — 쿠키가 드는 그리기에 먼저 쓴다(lib/family drawPrices) */
   freeDraws?: number;
+  /** 산 크레딧(lib/credit-wallet) — 무료 생성 다음에 쓴다. 관리자·크레딧 없음이면 안 준다 */
+  wallet?: DrawCredits;
   /** fix: 처음 고정 / redraw: 고정된 사람 다시 그리기 */
   variant: "fix" | "redraw";
   childGender?: Gender;
@@ -54,9 +58,12 @@ export function ConfirmSheet({
   penlineTest?: { on: boolean; onChange: (on: boolean) => void };
 }) {
   // 순서: 아이 → 엄마 → 아빠 → 형제자매 → 할머니 → 할아버지 → 단짝 친구(ROLE_ORDER)
-  const rows = priceMembers(members, master ? 0 : freeDraws);
+  const rows = priceMembers(members, master ? 0 : freeDraws, wallet);
   const usedFree = rows.filter((r) => r.free).length;
   const total = rows.reduce((s, r) => s + r.cost, 0);
+  // 산 크레딧으로 그리는 몫 — 쿠키와 따로 센다
+  const creditTotal = rows.reduce((s, r) => s + (r.credits ?? 0), 0);
+  const bill = [creditTotal > 0 ? `크레딧 ${creditTotal}개` : "", total > 0 ? `쿠키 ${total}개` : ""].filter(Boolean).join(" · ");
   const n = members.length;
   const short = !master && tokens < total;
   const after = tokens - total;
@@ -66,30 +73,32 @@ export function ConfirmSheet({
       ? `${n}명을 다시 그릴까요?`
       : `${n}명을 고정할까요?`
     : variant === "redraw"
-      ? total > 0
-        ? `쿠키 ${total}개로 다시 그릴까요?`
+      ? bill
+        ? `${bill}로 다시 그릴까요?`
         : "다시 그릴까요?"
-      : total > 0
-        ? `쿠키 ${total}개로 ${n}명을 고정할까요?`
+      : bill
+        ? `${bill}로 ${n}명을 고정할까요?`
         : `${n}명을 그릴까요?`;
 
+  const unit = creditTotal > 0 ? (total > 0 ? "크레딧·쿠키는" : "크레딧은") : "쿠키는";
+  const again = creditTotal > 0 && wallet ? `그 뒤엔 크레딧 ${wallet.draw}개씩` : "그 뒤엔 1개씩";
   const baseChecks =
     variant === "redraw"
-      ? ["지금 그림과 새 그림을 나란히 보고 고를 수 있어요", "평소 옷만 바꾸는 건 언제나 0개", "그리다 실패하면 쿠키는 바로 돌려드려요"]
-      : ["사람마다 다시 그리기 1번 포함 — 그 뒤엔 1개씩", "평소 옷만 바꾸는 건 언제나 0개", "그리다 실패한 사람의 쿠키는 바로 돌려드려요"];
+      ? ["지금 그림과 새 그림을 나란히 보고 고를 수 있어요", "평소 옷만 바꾸는 건 언제나 0개", `그리다 실패하면 ${unit} 바로 돌려드려요`]
+      : [`사람마다 다시 그리기 1번 포함 — ${again}`, "평소 옷만 바꾸는 건 언제나 0개", `그리다 실패한 사람의 ${unit} 바로 돌려드려요`];
   // 무료 생성을 쓰면 맨 앞에 알린다(남는 횟수까지)
   const checks =
     usedFree > 0 ? [`캐릭터 무료 생성 ${usedFree}번을 써요 (남는 무료 생성 ${freeDraws - usedFree}번)`, ...baseChecks] : baseChecks;
 
   return (
-    <Sheet onClose={onClose} label="쿠키 확인">
+    <Sheet onClose={onClose} label={creditTotal > 0 ? "값 확인" : "쿠키 확인"}>
       <h2 className="mt-[18px] break-keep text-center text-[21px] font-extrabold text-neutral-800">{title}</h2>
       <p className="mt-1 text-center text-[13px] font-medium text-neutral-500">
         {variant === "redraw" ? "마음에 드는 쪽을 골라 고정해요." : "고정한 가족은 동화마다 같은 얼굴로 나와요."}
       </p>
 
       <div className="mt-3.5 flex w-full flex-col rounded-[20px] bg-stone-50 px-3.5 py-1 shadow-[inset_0_0_0_1px_#f0ede8]">
-        {rows.map(({ m, cost, free }) => (
+        {rows.map(({ m, cost, free, credits }) => (
           <div key={m.id} className="flex min-h-[46px] items-center gap-2.5 border-b border-stone-200/70">
             <FaceAvatar member={m} size={34} childGender={childGender} />
             <span className="min-w-0 flex-1 truncate text-[15px] font-extrabold text-neutral-800">{displayName(m)}</span>
@@ -97,13 +106,13 @@ export function ConfirmSheet({
               <span className="shrink-0 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-extrabold text-emerald-700">사진으로</span>
             )}
             <span className="text-sm font-extrabold" style={{ color: colors.accentDark }}>
-              {free ? "0개 (무료 생성)" : cost === 0 ? "0개 (포함된 다시 그리기)" : `${cost}개`}
+              {free ? "0개 (무료 생성)" : credits ? `크레딧 ${credits}개` : cost === 0 ? "0개 (포함된 다시 그리기)" : `${cost}개`}
             </span>
           </div>
         ))}
         <div className="flex min-h-[46px] items-center gap-2">
           <span className="flex-1 text-[15px] font-extrabold text-neutral-800">합계</span>
-          <CookieIcon size={20} />
+          {(master || creditTotal === 0) && <CookieIcon size={20} />}
           {master ? (
             <>
               <span className="text-sm font-extrabold text-neutral-500 line-through">{total}개</span>
@@ -113,7 +122,7 @@ export function ConfirmSheet({
             </>
           ) : (
             <span className="text-[17px] font-extrabold" style={{ color: colors.accentDark }}>
-              {total}개
+              {creditTotal > 0 ? bill : `${total}개`}
             </span>
           )}
         </div>
@@ -134,8 +143,12 @@ export function ConfirmSheet({
         className="mt-3.5 flex min-h-11 w-full items-center justify-between rounded-2xl px-3.5"
         style={{ background: colors.accentSoft }}
       >
-        <span className="text-[13px] font-bold text-neutral-600">내 쿠키</span>
-        {master ? (
+        <span className="text-[13px] font-bold text-neutral-600">{!master && creditTotal > 0 && total === 0 ? "내 크레딧" : "내 쿠키"}</span>
+        {!master && creditTotal > 0 && total === 0 && wallet ? (
+          <span className="text-sm font-extrabold text-neutral-700">
+            {wallet.left}개 → 그린 뒤 <span style={{ color: colors.accentDark }}>{wallet.left - creditTotal}개</span>
+          </span>
+        ) : master ? (
           <span className="text-sm font-extrabold text-neutral-700">관리자는 쿠키가 들지 않아요</span>
         ) : (
           <span className="text-sm font-extrabold text-neutral-700">
@@ -149,7 +162,7 @@ export function ConfirmSheet({
         <div className="mt-3 flex w-full flex-col items-center gap-0.5 text-center">
           <p className="text-sm font-extrabold text-rose-600">쿠키가 조금 모자라요 ({total - tokens}개 더 필요해요)</p>
           <button type="button" onClick={onCharge} className="min-h-11 px-3 text-sm font-extrabold underline underline-offset-2" style={{ color: colors.accentDark }}>
-            요금제 미리 보기
+            요금제·크레딧 보기
           </button>
         </div>
       )}
@@ -168,7 +181,7 @@ export function ConfirmSheet({
 
       <div className="mt-4 w-full">
         <BigButton colors={colors} onClick={onConfirm} disabled={short || n === 0}>
-          {master || total === 0 ? "그리기 시작" : `쿠키 ${total}개로 그리기`}
+          {master || !bill ? "그리기 시작" : `${bill}로 그리기`}
         </BigButton>
       </div>
       {/* 둘째 선택 — 그리지 않고 고른 특징만 남긴다. 값이 안 들어 쿠키가 모자라도 누를 수 있다. */}

@@ -73,6 +73,8 @@ const ALLOWED = new Set([
   // 앱 안 요금제 화면의 구글 플레이 결제 단추(2026-11-26) — 진짜 결제 길은 이 파일(components/billing)과
   // lib/google-play-client 에만 있고, 그 모양은 google-play-client.guard.test 가 따로 지킨다. 시연 파일은 이 단추를 그리기만 한다.
   "@/components/billing/GooglePlayBuy",
+  // 앱 안 크레딧 사기 단추와 '내 크레딧' 잔액(2026-12-04) — 같은 guard 가 지킨다.
+  "@/components/billing/GooglePlayCredits",
   // 웹 요금제 화면의 '앱에서 결제하기' 주소(플레이 스토어 앱 페이지, 2026-11-30) — 상품 표·주소만 있는 순수 모듈이고 아무것도 부르지 않는다.
   "@/lib/google-play-products",
 ]);

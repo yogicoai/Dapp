@@ -19,10 +19,10 @@ export function PlanLockSheet({ colors, onClose, onPlans }: { colors: Colors; on
           🎨
         </p>
         <h2 className="break-keep text-lg font-extrabold text-neutral-800">
-          가족 캐릭터 그리기는 가족 패스나 스타트팩을 시작하면 쓸 수 있어요
+          가족 캐릭터 그리기는 가족 패스·스타트팩이나 크레딧이 있으면 쓸 수 있어요
         </h2>
         <p className="break-keep text-sm font-medium leading-relaxed text-neutral-500">
-          결제는 곧 열려요. 그동안 세계명작·전래동화를 들어 보세요.
+          요금제와 크레딧 값은 요금제 화면에서 볼 수 있어요.
         </p>
         <div className="mt-3 flex w-full flex-col gap-2.5">
           <BigButton colors={colors} onClick={onPlans}>

@@ -51,7 +51,50 @@ export type CreditGrant = { amount: number; note: string; by: string | null; at:
 export type CreditBalance = { schemaReady: boolean; freeLeft: number; log: CreditGrant[] };
 
 /** GET /api/admin/credits?id= */
-export type MemberCreditsResponse = Record<CreditKind, CreditBalance>;
+export type MemberCreditsResponse = Record<CreditKind, CreditBalance> & {
+  /** 구글로 산 크레딧(22번 SQL, 2026-12-04) — 읽기만. 준비 전이거나 못 읽었으면 null */
+  wallet?: AdminWallet | null;
+};
+
+export type AdminWalletUse = "book" | "character" | "draw";
+/** 회원이 산 크레딧 — 남은 수 · 산 묶음(최근 30) · 쓴 기록(최근 30) */
+export type AdminWallet = {
+  left: number;
+  lots: { credits: number; left: number; priceWon: number; test: boolean; boughtAt: string; expiresAt: string; revoked: boolean }[];
+  spends: { use: AdminWalletUse; amount: number; at: string; refunded: boolean }[];
+};
+export const WALLET_USE_LABEL: Readonly<Record<AdminWalletUse, string>> = {
+  book: "동화 1권",
+  character: "가족 캐릭터 1명",
+  draw: "다시 그리기 1번",
+};
+
+/** master_member_wallet 의 답 → AdminWallet. 모양이 다르면 null */
+export function adminWalletFrom(raw: unknown): AdminWallet | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const r = raw as { left?: unknown; lots?: unknown; spends?: unknown };
+  const rows = (v: unknown) =>
+    (Array.isArray(v) ? v : []).filter((x): x is Record<string, unknown> => !!x && typeof x === "object");
+  const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+  const t = (v: unknown) => (typeof v === "string" ? v : "");
+  return {
+    left: n(r.left),
+    lots: rows(r.lots).map((l) => ({
+      credits: n(l.credits),
+      left: n(l.left),
+      priceWon: n(l.price_won),
+      test: l.test === true,
+      boughtAt: t(l.bought_at),
+      expiresAt: t(l.expires_at),
+      revoked: typeof l.revoked_at === "string",
+    })),
+    spends: rows(r.spends).flatMap((s) =>
+      s.use === "book" || s.use === "character" || s.use === "draw"
+        ? [{ use: s.use, amount: n(s.amount), at: t(s.at), refunded: typeof s.refunded_at === "string" }]
+        : [],
+    ),
+  };
+}
 
 export type CreditGrantInput = { id: string; kind: CreditKind; amount: number; note: string };
 

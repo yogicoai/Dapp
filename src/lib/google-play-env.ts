@@ -15,8 +15,13 @@ export function billingDepsFromEnv(): BillingDeps | null {
     gp,
     key,
     now: () => Date.now(),
-    // 지급할 때만 읽는다 — 관리실 '요금제·가격' 값(매달 권수·그리기 토큰·스타트팩 구성)
+    // 지급할 때만 읽는다 — 관리실 '요금제·가격' 값(매달 권수·그리기 토큰·스타트팩 구성·크레딧 묶음)
     terms: () =>
-      (terms ??= getOfferView().then((v) => ({ monthly: v.plans.monthly, yearly: v.plans.yearly, starter: v.plans.starter }))),
+      (terms ??= getOfferView().then((v) => ({
+        monthly: v.plans.monthly,
+        yearly: v.plans.yearly,
+        starter: v.plans.starter,
+        creditPacks: v.creditPacks,
+      }))),
   };
 }

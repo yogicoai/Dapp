@@ -106,6 +106,20 @@ describe("캐릭터 무료 생성(관리실이 더해 준 횟수) — DB 와 같
     assert.deepEqual(drawPrice(0, Number.NaN), { cost: 2, free: false });
     assert.deepEqual(drawPrice(0, 1.7), { cost: 0, free: true });
   });
+  it("산 크레딧 — 무료 생성 다음, 쿠키보다 먼저. 모자란 사람부터는 쿠키", () => {
+    const w = (left: number) => ({ left, character: 20, draw: 5 });
+    assert.deepEqual(drawPrice(0, 1, w(100)), { cost: 0, free: true }, "무료가 먼저");
+    assert.deepEqual(drawPrice(0, 0, w(20)), { cost: 0, free: false, credits: 20 });
+    assert.deepEqual(drawPrice(2, 0, w(5)), { cost: 0, free: false, credits: 5 });
+    assert.deepEqual(drawPrice(1, 0, w(100)), { cost: 0, free: false }, "포함된 다시 그리기에는 쓰지 않는다");
+    assert.deepEqual(drawPrice(0, 0, w(19)), { cost: 2, free: false });
+    assert.deepEqual(drawPrices([0, 0, 2], 1, w(24)), [
+      { cost: 0, free: true },
+      { cost: 0, free: false, credits: 20 },
+      drawPrice(2, 0),
+    ]);
+    assert.deepEqual(drawPrice(0, 0, { left: 100, character: 0, draw: 0 }), { cost: 2, free: false }, "값이 꺼져 있으면 쿠키");
+  });
   it("확인 창 줄은 ROLE_ORDER 순서로 매긴다 — 그리기 요청도 같은 결과를 쓴다", () => {
     const dad = { id: "dad", role: "dad" as const, draws: 0 };
     const kid = { id: "kid", role: "child" as const, draws: 2 };

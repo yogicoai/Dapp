@@ -16,7 +16,7 @@ import { activePlanKey, isMemberPlanKey, type MemberPlanKey } from "./member-pla
 export const CREATE_PLANS: readonly MemberPlanKey[] = ["starter", "monthly", "yearly"];
 
 export const CREATE_LOCKED_CODE = "plan-required";
-export const CREATE_LOCKED_MESSAGE = "동화 만들기는 가족 패스나 스타트팩을 시작하면 쓸 수 있어요.";
+export const CREATE_LOCKED_MESSAGE = "동화 만들기는 가족 패스·스타트팩이나 크레딧이 있으면 쓸 수 있어요.";
 
 /** member_plans 한 줄(없으면 null)로 — 결제 요금제이고 끝나는 날이 안 지났나 */
 export function planAllowsCreate(row: { plan: unknown; ends_at: string | null } | null | undefined, now: number): boolean {

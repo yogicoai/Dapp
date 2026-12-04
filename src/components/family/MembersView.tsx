@@ -26,6 +26,7 @@ import {
   ROLE_ORDER,
   type FamilyMember,
   type FamilyRole,
+  type DrawCredits,
 } from "@/lib/family";
 import type { ChildPrefs } from "@/lib/prefs";
 import { ageText, displayName, ROLE_STICKER, stickerFor, type Colors } from "./family-ui";
@@ -50,6 +51,7 @@ export function MembersView({
   family,
   master,
   freeDraws = 0,
+  wallet,
   onBack,
   onToggle,
   onRemove,
@@ -64,6 +66,8 @@ export function MembersView({
   master: boolean;
   /** 관리실이 더해 준 무료 생성 남은 횟수 — 쿠키가 드는 그리기에 먼저 쓴다(lib/family drawPrices) */
   freeDraws?: number;
+  /** 산 크레딧(lib/credit-wallet) — 무료 생성 다음에 쓴다. 관리자·크레딧 없음이면 안 준다 */
+  wallet?: DrawCredits;
   onBack: () => void;
   /** 엄마·아빠·(첫)할머니·할아버지 켜기 */
   onToggle: (role: "mom" | "dad" | "grandma" | "grandpa") => void;
@@ -112,9 +116,10 @@ export function MembersView({
   // 이번에 그릴 사람 = 아직 고정 안 된 사람 전부(아이·단짝 친구 포함, 반려견은 아직 그리지 않는다)
   const targets = family.filter((m) => !m.portrait && isActive(m) && canDrawRole(m.role));
   // 관리실이 더해 준 무료 생성은 앞사람부터(확인 창과 같은 셈)
-  const priced = priceMembers(targets, master ? 0 : freeDraws);
+  const priced = priceMembers(targets, master ? 0 : freeDraws, wallet);
   const total = priced.reduce((s, r) => s + r.cost, 0);
   const usedFree = priced.filter((r) => r.free).length;
+  const usedCredits = priced.reduce((s, r) => s + (r.credits ?? 0), 0);
 
   const renderTile = (t: Tile) => {
     if (t.kind === "member") {
@@ -233,7 +238,9 @@ export function MembersView({
         </div>
 
         <p className="mt-3 break-keep text-xs font-medium leading-normal text-neutral-500">
-          쿠키는 고정하는 사람만큼만 들어요. 한 사람 쿠키 2개, 마음에 안 들면 한 번은 그냥 다시 그려요.
+          {usedCredits > 0 && wallet
+            ? `크레딧은 고정하는 사람만큼만 들어요. 한 사람 크레딧 ${wallet.character}개, 마음에 안 들면 한 번은 그냥 다시 그려요.`
+            : "쿠키는 고정하는 사람만큼만 들어요. 한 사람 쿠키 2개, 마음에 안 들면 한 번은 그냥 다시 그려요."}
         </p>
         {master && (
           <p className="mt-2 rounded-2xl bg-neutral-100 px-3.5 py-2 text-center text-xs font-extrabold text-neutral-600">
@@ -246,7 +253,7 @@ export function MembersView({
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="flex items-center gap-1.5 text-[15px] font-extrabold text-neutral-800">
             <CookieIcon size={18} />
-            {targets.length}명 · {master ? "관리자 0개" : `쿠키 ${total}개${usedFree > 0 ? ` · 무료 생성 ${usedFree}번` : ""}`}
+            {targets.length}명 · {master ? "관리자 0개" : [usedCredits > 0 ? `크레딧 ${usedCredits}개` : "", total > 0 || usedCredits === 0 ? `쿠키 ${total}개` : "", usedFree > 0 ? `무료 생성 ${usedFree}번` : ""].filter(Boolean).join(" · ")}
           </span>
           <span className="text-xs font-bold text-neutral-500">고정할 사람 · 다시 그리기 1번씩 포함</span>
         </div>

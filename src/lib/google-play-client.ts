@@ -13,11 +13,12 @@ import { PLAN_REFRESH_EVENT, markPlayBuyer, registerPlaySync } from "./billing-s
 import { SELLING_NOW } from "./google-play-products";
 import { activePlanKey, isMemberPlanKey, type MemberPlanKey } from "./member-plan";
 import { forgetMyPlanKey } from "./member-plan-client";
+import { won } from "./plans";
 import { authedFetch, currentUid } from "./supabase";
 
 export const PLAY_BILLING_METHOD = "https://play.google.com/billing";
 
-type ItemDetails = { itemId: string };
+type ItemDetails = { itemId: string; price?: { currency?: unknown; value?: unknown } };
 type PurchaseDetails = { itemId: string; purchaseToken: string };
 type DigitalGoodsService = {
   getDetails(itemIds: string[]): Promise<ItemDetails[]>;
@@ -58,6 +59,8 @@ export type PlayStatus =
       kind: "ready";
       /** 플레이에서 찾은 상품 ID */
       items: readonly string[];
+      /** 상품 ID → 플레이에 올린 값("4,900원"). 못 읽은 상품은 없다 */
+      prices: Readonly<Record<string, string>>;
       plan: MemberPlanKey | null;
       endsAt: string | null;
       active: PlayActive | null;
@@ -66,6 +69,15 @@ export type PlayStatus =
     };
 
 const unavailable = (reason: string): PlayStatus => ({ kind: "unavailable", reason });
+/** 크레딧을 사서 잔액이 바뀌었다 — '내 크레딧'이 다시 읽는다 */
+export const CREDITS_CHANGED_EVENT = "maeum:credits-changed";
+
+/** 플레이에 올린 값 → "4,900원". 원화가 아니거나 모르는 모양이면 빈 글(화면이 관리실 값을 쓴다) */
+export function playPriceText(price: ItemDetails["price"]): string {
+  const value = Number(price?.value);
+  return price?.currency === "KRW" && Number.isFinite(value) && value > 0 ? won(Math.round(value)) : "";
+}
+
 const JSON_HEADERS = { "content-type": "application/json" };
 
 type SyncBody = {
@@ -81,8 +93,14 @@ async function readStatus(): Promise<PlayStatus> {
   const svc = await playService();
   if (typeof svc === "string") return unavailable(svc);
   let items: string[] = [];
+  const prices: Record<string, string> = {};
   try {
-    items = (await svc.getDetails([...SELLING_NOW])).map((d) => d.itemId).filter((id) => SELLING_NOW.includes(id));
+    const found = (await svc.getDetails([...SELLING_NOW])).filter((d) => SELLING_NOW.includes(d.itemId));
+    items = found.map((d) => d.itemId);
+    for (const d of found) {
+      const text = playPriceText(d.price);
+      if (text) prices[d.itemId] = text;
+    }
   } catch (e) {
     return unavailable(`details (${why(e)})`);
   }
@@ -115,6 +133,7 @@ async function readStatus(): Promise<PlayStatus> {
   return {
     kind: "ready",
     items,
+    prices,
     plan,
     endsAt: typeof j.endsAt === "string" ? j.endsAt : null,
     active: j.active ?? null,
@@ -137,7 +156,7 @@ export function loadPlayStatus(force = false): Promise<PlayStatus> {
 }
 
 export type BuyResult =
-  | { ok: true; plan: string | null; endsAt: string | null }
+  | { ok: true; plan: string | null; endsAt: string | null; /** 크레딧 묶음이면 받은 수·지금 남은 수 */ credits?: number; creditLeft?: number }
   | { ok: false; cancelled: boolean; message: string };
 
 /**
@@ -169,7 +188,7 @@ export async function buyOnPlay(productId: string): Promise<BuyResult> {
     return { ok: false, cancelled: false, message: "결제 정보를 받지 못했어요. 잠시 뒤 이 화면을 다시 열어 주세요." };
   }
 
-  let body: { ok?: boolean; plan?: string | null; endsAt?: string | null; error?: string } | null = null;
+  let body: { ok?: boolean; plan?: string | null; endsAt?: string | null; credits?: number; creditLeft?: number; error?: string } | null = null;
   let ok = false;
   try {
     const r = await authedFetch("/api/billing/google/verify", {
@@ -190,7 +209,17 @@ export async function buyOnPlay(productId: string): Promise<BuyResult> {
     forgetMyPlanKey();
   }
   void loadPlayStatus(true);
-  if (ok) return { ok: true, plan: body?.plan ?? null, endsAt: body?.endsAt ?? null };
+  if (ok) {
+    const bought = typeof body?.credits === "number" ? body.credits : undefined;
+    if (bought !== undefined) window.dispatchEvent(new Event(CREDITS_CHANGED_EVENT));
+    return {
+      ok: true,
+      plan: body?.plan ?? null,
+      endsAt: body?.endsAt ?? null,
+      ...(bought !== undefined ? { credits: bought } : {}),
+      ...(typeof body?.creditLeft === "number" ? { creditLeft: body.creditLeft } : {}),
+    };
+  }
   return {
     ok: false,
     cancelled: false,

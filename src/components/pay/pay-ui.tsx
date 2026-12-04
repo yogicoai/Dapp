@@ -334,11 +334,11 @@ export function SkeletonCard() {
 }
 
 /** 스위치가 off 일 때 — 결제 경로가 모두 이 안내로 바뀐다 */
-export function SoonCard({ colors, title = "결제는 곧 열려요" }: { colors: PayColors; title?: string }) {
+export function SoonCard({ colors, title = "결제는 안드로이드 앱에서 해요" }: { colors: PayColors; title?: string }) {
   return (
     <NoticeCard
       title={title}
-      body="가족 패스가 열리면 여기서 바로 시작할 수 있어요. 그동안 무료 동화를 들어 보세요."
+      body="가족 패스·스타트팩·크레딧은 안드로이드 앱의 요금제 화면에서 살 수 있어요. 산 것은 같은 계정으로 이 웹사이트에서도 써요."
     >
       <BigLink href="/plans" colors={colors} replace>
         요금제 다시 보기

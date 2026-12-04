@@ -14,12 +14,62 @@ import {
   CREDIT_KIND_LABEL,
   CREDIT_KIND_UNIT,
   CREDIT_KINDS,
+  WALLET_USE_LABEL,
   mergedCreditLog,
+  type AdminWallet,
   type CreditKind,
   type MemberCreditsResponse,
 } from "@/lib/member-credits";
+import { creditsText, won } from "@/lib/plans";
 import { Banner, Button, Card, CardTitle, Chip, ErrorState, Skeleton, TimeText, useAdminQuery } from "@/components/admin/kit";
 import { GrantCreditDialog } from "./GrantCreditDialog";
+
+/** 구글 플레이로 산 크레딧 — 읽기만(더하고 빼는 것은 구매·사용·환불이 정한다). 산 적이 없으면 안 그린다. */
+function BoughtCredits({ wallet }: { wallet: AdminWallet }) {
+  if (wallet.lots.length === 0) return null;
+  return (
+    <div className="mt-4 rounded-xl bg-[#f9fafb] px-4 py-3.5">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[13px] font-bold text-[#6b7684]">구글 플레이로 산 크레딧</span>
+        <span className="text-[17px] font-bold tabular-nums text-[#191f28]">
+          {creditsText(wallet.left)} <span className="text-[13px] font-medium text-[#8b95a1]">남음</span>
+        </span>
+      </div>
+      <details className="group mt-2">
+        <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-[13px] font-bold text-[#4e5968] focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-[#3182f6] [&::-webkit-details-marker]:hidden">
+          <span>
+            산 기록 {wallet.lots.length}건 · 쓴 기록 {wallet.spends.length}건
+          </span>
+          <span aria-hidden className="text-[#b0b8c1] transition-transform group-open:rotate-90">
+            ›
+          </span>
+        </summary>
+        <ul className="flex flex-col">
+          {wallet.lots.map((l, i) => (
+            <li key={`lot-${l.boughtAt}-${i}`} className="flex flex-wrap items-center gap-2 border-b border-[#eef0f3] py-2.5 text-[12px] font-medium text-[#8b95a1]">
+              <b className="tabular-nums text-[13px] text-[#191f28]">
+                +{creditsText(l.credits)} · {won(l.priceWon)}
+              </b>
+              <span className="tabular-nums">{creditsText(l.left)} 남음</span>
+              {l.test ? <Chip tone="gray">시험 결제</Chip> : null}
+              {l.revoked ? <Chip tone="gray">취소·환불</Chip> : null}
+              <TimeText iso={l.boughtAt} />
+            </li>
+          ))}
+          {wallet.spends.map((s, i) => (
+            <li key={`use-${s.at}-${i}`} className="flex flex-wrap items-center gap-2 border-b border-[#eef0f3] py-2.5 text-[12px] font-medium text-[#8b95a1] last:border-0">
+              <b className="tabular-nums text-[13px] text-[#4e5968]">
+                −{creditsText(s.amount)} · {WALLET_USE_LABEL[s.use]}
+              </b>
+              {s.refunded ? <Chip tone="gray">되돌려 줌</Chip> : null}
+              <TimeText iso={s.at} />
+            </li>
+          ))}
+        </ul>
+      </details>
+    </div>
+  );
+}
 
 /** 준비 전 알림이 가리킬 바탕화면 SQL 번호 */
 const SQL_FILE: Readonly<Record<CreditKind, string>> = {
@@ -74,6 +124,8 @@ export function MemberCreditsCard({ memberId, username }: { memberId: string; us
           </div>
         ))}
       </div>
+
+      {d.wallet ? <BoughtCredits wallet={d.wallet} /> : null}
 
       {log.length > 0 ? (
         <details className="group mt-4 rounded-xl bg-[#f9fafb]">

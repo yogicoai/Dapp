@@ -48,6 +48,11 @@ type StoryCharge = {
   credit_used?: boolean;
   credit_left?: number;
   topup?: number;
+  /** 무엇으로 시작했나 — pass(가족 패스 이번 달 몫) · free(동화 크레딧) · credit(산 크레딧) */
+  credit_kind?: string | null;
+  /** 산 크레딧으로 시작했으면 쓴 수 · 남은 수(supabase-credit-packs.sql) */
+  credits_used?: number;
+  wallet_left?: number;
 } | null;
 
 export async function POST(request: Request) {
@@ -80,6 +85,8 @@ export async function POST(request: Request) {
     paidOutline?: unknown;
     /** 동화 크레딧을 쓸까(화면이 크레딧이 있을 때 true) — 새 줄거리에만 쓰인다(DB 가 다시 본다) */
     useBookCredit?: unknown;
+    /** 산 크레딧으로 시작할 때 화면이 보여 준 1권 값(크레딧 수) — 실제 값이 더 크면 DB 가 막는다. 새 줄거리에만. */
+    creditMax?: unknown;
   };
 
   let child, outline, material, occasion, mood;
@@ -146,21 +153,39 @@ export async function POST(request: Request) {
     };
     // 동화 크레딧(관리실이 더해 준 무료 권수) — 화면이 쓰겠다고 할 때만 싣는다. 다시 쓰기(paidOutline)에는 쓰지 않는다.
     const useCredit = input.useBookCredit === true && !paidOutline && !caller.isMaster;
-    let { data, error } = await caller.db.rpc("charge_story", useCredit ? { ...args, p_use_credit: true } : args);
-    // 크레딧 SQL(11번) 전의 DB 는 4인자 판이 없다 — 크레딧 없이 다시 부른다('함수 없음'으로 보고 브라우저가 깎게 두면 안 된다).
-    if (error && useCredit && (error.code === "PGRST202" || error.code === "42883")) {
-      ({ data, error } = await caller.db.rpc("charge_story", args));
-    }
-    if (error) {
-      const missing =
-        error.code === "42883" ||
-        /could not find the function|does not exist/i.test(error.message ?? "");
-      if (!missing) {
-        // 잔액 부족·다시 쓰기 소진 등 진짜 거절 — 만들지 않고 그대로 알린다.
-        return NextResponse.json({ error: error.message }, { status: 402 });
+    // 산 크레딧(supabase-credit-packs.sql, 2026-12-04) — 가족 패스 몫·동화 크레딧이 남았으면 DB 가 그것부터 쓴다.
+    const creditMax =
+      !useCredit && !paidOutline && !caller.isMaster && typeof input.creditMax === "number" && Number.isInteger(input.creditMax) && input.creditMax > 0
+        ? input.creditMax
+        : null;
+    if (creditMax !== null) {
+      const r = await caller.db.rpc("charge_story_credit", { p_outline_key: outlineKey, p_pages: outline.scenes.length, p_credit_max: creditMax });
+      if (r.error) {
+        const missing = r.error.code === "PGRST202" || r.error.code === "42883";
+        console.error("[story] 크레딧으로 시작하지 못함", r.error.code ?? "");
+        return NextResponse.json(
+          { error: missing ? "크레딧을 쓸 준비가 아직 안 됐어요. 잠시 뒤 다시 해 주세요." : r.error.message },
+          { status: missing ? 503 : 402 },
+        );
       }
+      charge = r.data as StoryCharge;
     } else {
-      charge = data as StoryCharge;
+      let { data, error } = await caller.db.rpc("charge_story", useCredit ? { ...args, p_use_credit: true } : args);
+      // 크레딧 SQL(11번) 전의 DB 는 4인자 판이 없다 — 크레딧 없이 다시 부른다('함수 없음'으로 보고 브라우저가 깎게 두면 안 된다).
+      if (error && useCredit && (error.code === "PGRST202" || error.code === "42883")) {
+        ({ data, error } = await caller.db.rpc("charge_story", args));
+      }
+      if (error) {
+        const missing =
+          error.code === "42883" ||
+          /could not find the function|does not exist/i.test(error.message ?? "");
+        if (!missing) {
+          // 잔액 부족·다시 쓰기 소진 등 진짜 거절 — 만들지 않고 그대로 알린다.
+          return NextResponse.json({ error: error.message }, { status: 402 });
+        }
+      } else {
+        charge = data as StoryCharge;
+      }
     }
   }
 
@@ -216,6 +241,17 @@ export async function POST(request: Request) {
 
   try {
     const story = await generateStory({ child, material, outline, occasion, mood, longer, narrationStyle });
+    // 산 크레딧으로 시작한 대본이면 넘기기 바로 앞에 '넘겼다'를 적는다 — 만드는 사이 값이 되돌려졌으면(줄이 없으면) 넘기지 않는다.
+    // 못 적었으면(네트워크 등) 예전처럼 넘긴다 — 손님 잘못이 아니다.
+    if (charge?.credit_kind === "credit") {
+      const mark = await caller.db.rpc("mark_story_delivered", { p_outline_key: outlineKey });
+      if (mark.error) console.error("[story] 대본 넘김 표시 실패", mark.error.code ?? "");
+      else if (mark.data === false) {
+        const gone = jobId;
+        after(() => updateJob(caller.db, gone, { status: "failed", error: "대본 값이 되돌려져 넘기지 않음" }));
+        return NextResponse.json({ error: "만드는 동안 취소된 동화예요. 처음부터 다시 만들어 주세요.", jobId }, { status: 409 });
+      }
+    }
     // 대본이 나왔다 — 원고(그림 없는 Book 모양)를 적는다. 이게 있어야 마스터가 되살릴 재료가 된다.
     // 응답을 먼저 보내고 적는다(after). 대본 쓰기가 함수 제한 시간 가까이 걸린 때 기록 쓰기까지
     // 기다리면, 응답 전에 함수가 끊겨 대본 값만 나가고 대본은 못 받는다(환불도 안 돈다).

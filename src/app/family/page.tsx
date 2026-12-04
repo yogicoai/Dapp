@@ -118,6 +118,8 @@ import {
   type FamilyRole,
 } from "@/lib/family";
 import { loadDevMode } from "@/lib/dev-mode-client";
+import { EMPTY_WALLET, canBuyDraw, type CreditWallet } from "@/lib/credit-wallet";
+import { loadCreditWallet } from "@/lib/credit-wallet-client";
 import { loadFreeDraws } from "@/lib/member-credits-client";
 import { cleanBodyStretch, cleanHeadRatio } from "@/lib/family-head";
 import { historyFloor } from "@/lib/family-history";
@@ -287,7 +289,16 @@ export default function FamilyPage() {
    * 요금제가 없어도 캐릭터 생성 크레딧(요기보 구매 시리얼·관리실 보상)이 남았으면 연다 — 다 쓰면 다시 잠긴다(2026-10-22).
    */
   const [planOk, setPlanOk] = useState(true);
-  const planLocked = !planOk && freeDraws <= 0;
+  /** 산 크레딧(2026-12-04, lib/credit-wallet) — 무료 생성 다음, 쿠키보다 먼저 쓴다. 관리자는 비어 있다. */
+  const [creditWallet, setCreditWallet] = useState<CreditWallet>(EMPTY_WALLET);
+  /** 화면들에 넘기는 크레딧 — 값 셈(lib/family drawPrices)에 쓴다 */
+  const drawWallet =
+    !master && creditWallet.left > 0
+      ? { left: creditWallet.left, character: creditWallet.costs.character, draw: creditWallet.costs.draw }
+      : undefined;
+  // 크레딧을 다 썼어도 이미 값을 낸 사람의 '포함된 다시 그리기'는 남는다 — 서버 문지기(credit_wallet_gate)와 같은 규칙
+  const planLocked =
+    !planOk && freeDraws <= 0 && !canBuyDraw(creditWallet) && !family.some((m) => (m.draws ?? 0) === 1);
   /** 개발자 모드(fe) — 펜선 끄기(예전 수채화 비교) 스위치를 보인다. 서버도 끄기는 fe 만 받는다(lib/dev-mode). */
   const [dev, setDev] = useState(false);
   /** fe 비교용 — 펜선 또렷한 수채화로 그리기(모두의 기본. fe 만 끌 수 있고, 끈 값은 이 기기에 기억한다) */
@@ -307,6 +318,12 @@ export default function FamilyPage() {
   const masterRef = useRef(false);
   /** 확인 창에서 무료 생성으로 정한 사람 — 그 사람 요청은 보낸 값 0 으로 간다. 받으면·값이 바뀌면(price) 지운다. */
   const freePlanRef = useRef<Set<string>>(new Set());
+  /** 확인 창에서 산 크레딧으로 그리기로 한 사람 → 보여 준 크레딧 값. 그 요청은 creditCost 로 간다(서버가 그 값을 넘으면 안 받는다). */
+  const creditPlanRef = useRef<Map<string, number>>(new Map());
+  const clearPlan = (id: string) => {
+    freePlanRef.current.delete(id);
+    creditPlanRef.current.delete(id);
+  };
   /** 그리기 요청이 늘 지금 스위치를 보게 — fe 일 때만 요청에 싣는다(다른 회원은 서버 기본 = 펜선) */
   const penlineRef = useRef(true);
   const devRef = useRef(false);
@@ -436,9 +453,10 @@ export default function FamilyPage() {
       masterRef.current = s.isMaster;
       if (!s.isMaster) {
         // 요금제가 없어도 캐릭터 생성 크레딧(요기보 구매 시리얼·관리실 보상)이 남았으면 그린다 — 서버(credit_gate·charge_family_portrait)가 1번씩 깎는다
-        void Promise.all([loadFreeDraws(), loadMyPlanKey(s.uid)]).then(([n, key]) => {
+        void Promise.all([loadFreeDraws(), loadMyPlanKey(s.uid), loadCreditWallet()]).then(([n, key, w]) => {
           if (!alive) return;
           setFreeDraws(n);
+          setCreditWallet(w);
           setPlanOk(canCreateWith(false, key ? { plan: key, ends_at: null } : null, Date.now()));
         });
       }
@@ -486,6 +504,9 @@ export default function FamilyPage() {
       if (!masterRef.current) {
         void loadFreeDraws().then((n) => {
           if (alive) setFreeDraws(n);
+        });
+        void loadCreditWallet().then((w) => {
+          if (alive) setCreditWallet(w);
         });
       }
       loadChildRemote()
@@ -1103,7 +1124,7 @@ export default function FamilyPage() {
       const r = await recover(id, lockKey, fromPhoto);
       if (r.result === "got") {
         resumeFirst.current.delete(id);
-        freePlanRef.current.delete(id);
+        clearPlan(id);
         setJob(id, { status: "done" });
         return;
       }
@@ -1116,10 +1137,16 @@ export default function FamilyPage() {
 
     // 셈이 서버에 맞춰졌을 수 있어 다시 읽는다. 화면이 보여 준 값을 같이 보낸다 — 서버 값이 더 크면 깎지 않는다.
     const cur = findMember(id) ?? m;
+    const creditPlan = creditPlanRef.current.get(id);
     const body = {
       ...portraitRequest(cur, c, familyRef.current, photo),
       // 확인 창에서 무료 생성으로 정한 사람은 0 — 서버가 그 그리기에 무료 횟수를 쓴다.
-      ...(masterRef.current ? {} : { expectedCost: freePlanRef.current.has(id) ? 0 : nextDrawCost(cur.draws) }),
+      // 산 크레딧으로 정한 사람은 그 값을 보낸다 — 값이 안 드는 '포함된 다시 그리기'에는 보내지 않는다.
+      ...(masterRef.current
+        ? {}
+        : creditPlan !== undefined && nextDrawCost(cur.draws) > 0
+          ? { expectedCost: 0, creditCost: creditPlan }
+          : { expectedCost: freePlanRef.current.has(id) ? 0 : nextDrawCost(cur.draws) }),
       // 펜선은 서버 기본 — fe 만 비교용으로 켬·끔을 싣는다(끄기는 서버가 fe 인지 다시 본다)
       ...(devRef.current ? { penline: penlineRef.current } : {}),
       // 이 사진은 이번 방문에 이미 거절됐다 — 서버가 사진 그리기를 건너뛰고 사진 속 특징으로 바로 그린다(값은 같다).
@@ -1159,6 +1186,7 @@ export default function FamilyPage() {
       draws?: unknown;
       tokens?: unknown;
       freeLeft?: unknown;
+      creditLeft?: unknown;
       code?: unknown;
       photoFallback?: unknown;
       penline?: unknown;
@@ -1166,6 +1194,10 @@ export default function FamilyPage() {
     const code = typeof d.code === "string" ? d.code : undefined;
     noteTokens(d.tokens);
     noteFree(d.freeLeft);
+    if (typeof d.creditLeft === "number" && d.creditLeft >= 0) {
+      const seen = d.creditLeft;
+      setCreditWallet((w) => (seen < w.left ? { ...w, left: seen } : w));
+    }
     const plannedFree = freePlanRef.current.has(id);
 
     // 본문이 커서 배포 환경이 받지 않았다(우리 code 없는 413) — 서버에 닿지 않았으니 값도 안 나갔다. 되묻지 않는다.
@@ -1184,10 +1216,10 @@ export default function FamilyPage() {
     if (lost || code === "busy") {
       const r = await recover(id, lockKey, fromPhoto);
       if (r.result === "got") {
-        freePlanRef.current.delete(id);
+        clearPlan(id);
         setJob(id, { status: "done" });
       } else if (r.result === "none") {
-        const what = plannedFree ? "무료 생성 횟수는" : "쿠키는";
+        const what = creditPlan !== undefined ? "크레딧은" : plannedFree ? "무료 생성 횟수는" : "쿠키는";
         setJob(id, {
           status: "error",
           kind: "other",
@@ -1203,7 +1235,7 @@ export default function FamilyPage() {
     }
 
     if (!res || !res.ok) {
-      if (code === "price") freePlanRef.current.delete(id);
+      if (code === "price") clearPlan(id);
       if (code === "price" && typeof d.draws === "number" && !masterRef.current) {
         // 화면 셈이 서버와 어긋났다(다른 기기에서 그림 등) — 서버 셈으로 맞춘다. 값은 안 나갔다.
         const draws = d.draws;
@@ -1216,7 +1248,7 @@ export default function FamilyPage() {
       return;
     }
 
-    freePlanRef.current.delete(id);
+    clearPlan(id);
     const url = d.url as string;
     const ref = d.ref as string;
     // 관리자는 쿠키 셈을 하지 않으니 그린 횟수도 그대로 둔다(서버가 draw 0 을 준다).
@@ -1309,8 +1341,8 @@ export default function FamilyPage() {
       queueDraw(id);
       return;
     }
-    if (!master && tokens < drawPrice(m.draws, freeDraws).cost) {
-      showToast("쿠키가 조금 모자라요 — 충전은 결제가 열리면 할 수 있어요");
+    if (!master && tokens < drawPrice(m.draws, freeDraws, drawWallet).cost) {
+      showToast("쿠키가 조금 모자라요 — 요금제 화면에서 크레딧을 살 수 있어요");
       return;
     }
     // 실패한 그리기는 값을 돌려드렸으니 다시 하면 또 값이 든다 — 바로 그리지 않고 확인 창을 거친다(사장님 2026-09-29).
@@ -1339,6 +1371,9 @@ export default function FamilyPage() {
     if (!masterRef.current) {
       void loadFreeDraws().then((n) => {
         if (alive) setFreeDraws(n);
+      });
+      void loadCreditWallet().then((w) => {
+        if (alive) setCreditWallet(w);
       });
     }
     return () => {
@@ -1518,7 +1553,7 @@ export default function FamilyPage() {
   // 반려견 시트의 반려견(고치기·다시 넣기) — 새로 넣기면 없다
   const petMember = overlay?.kind === "pet" && overlay.id ? family.find((m) => m.id === overlay.id) : undefined;
   // 시트 한 사람의 값 — 무료 생성이 있으면 쿠키 대신(관리자는 셈 없음)
-  const sheetPrice = sheetMember ? drawPrice(sheetMember.draws, master ? 0 : freeDraws) : null;
+  const sheetPrice = sheetMember ? drawPrice(sheetMember.draws, master ? 0 : freeDraws, drawWallet) : null;
   const roundMembers = round.ids.map((id) => family.find((m) => m.id === id)).filter((m): m is FamilyMember => Boolean(m));
   const looksMembers = looks ? looks.ids.map((id) => family.find((m) => m.id === id)).filter((m): m is FamilyMember => Boolean(m)) : [];
   // 명패 — 아이와 '우리 아이예요'를 켠 형제(하온·하린이네 가족). 단짝 친구는 안 든다.
@@ -1559,6 +1594,7 @@ export default function FamilyPage() {
         family={family}
         master={master}
         freeDraws={freeDraws}
+        wallet={drawWallet}
         onBack={() => (hasAlbum(family) ? go("album") : router.push("/"))}
         onToggle={addPreset}
         onRemove={dropMember}
@@ -1607,6 +1643,7 @@ export default function FamilyPage() {
         jobs={jobs}
         master={master}
         freeDraws={freeDraws}
+        wallet={drawWallet}
         onRetry={retry}
         onReview={() => openReview()}
         onLeave={() => go("album")}
@@ -1625,6 +1662,7 @@ export default function FamilyPage() {
         idx={reviewIdx}
         master={master}
         freeDraws={freeDraws}
+        wallet={drawWallet}
         onPick={setReviewIdx}
         onAccept={accept}
         onAcceptAll={acceptAll}
@@ -1663,6 +1701,7 @@ export default function FamilyPage() {
         tokens={tokens}
         master={master}
         freeDraws={freeDraws}
+        wallet={drawWallet}
         onHome={() => router.push("/")}
         onCard={(id) => setOverlay({ kind: "member", id })}
         onChanged={openChanged}
@@ -1722,6 +1761,7 @@ export default function FamilyPage() {
           tokens={tokens}
           master={master}
           freeDraws={freeDraws}
+          wallet={drawWallet}
           penlineTest={dev ? { on: penline, onChange: setPenlineTest } : undefined}
           variant={overlay.variant}
           childGender={child?.gender}
@@ -1730,9 +1770,10 @@ export default function FamilyPage() {
           onConfirm={() => {
             const ids = confirmMembers.map((m) => m.id);
             // 무료 생성 — 이 창에 보인 줄 그대로 보낸다(무료 줄은 보낸 값 0)
-            for (const r of priceMembers(confirmMembers, master ? 0 : freeDraws)) {
+            for (const r of priceMembers(confirmMembers, master ? 0 : freeDraws, drawWallet)) {
+              clearPlan(r.m.id);
               if (r.free) freePlanRef.current.add(r.m.id);
-              else freePlanRef.current.delete(r.m.id);
+              else if (r.credits) creditPlanRef.current.set(r.m.id, r.credits);
             }
             if (overlay.inline) {
               setOverlay(null);
@@ -1762,6 +1803,7 @@ export default function FamilyPage() {
           family={family}
           master={master}
           freeDraws={freeDraws}
+          wallet={drawWallet}
           looksPicked={hasPickedLooks(sheetMember, child)}
           onClose={() => setOverlay(null)}
           onReview={() => openReview(sheetMember.id)}
@@ -1825,6 +1867,7 @@ export default function FamilyPage() {
           diff={overlay.diff}
           cost={sheetPrice?.cost ?? nextDrawCost(sheetMember.draws)}
           free={sheetPrice?.free ?? false}
+          credits={sheetPrice?.credits ?? 0}
           master={master}
           tokens={tokens}
           onRedraw={() => setOverlay({ kind: "confirm", ids: [sheetMember.id], variant: "redraw", from: "album" })}

@@ -19,6 +19,7 @@ import {
   serviceAccountJwt,
   subscriptionProductOfPlan,
 } from "./google-play.ts";
+import { creditProductAt } from "./google-play-products.ts";
 
 const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
 const PEM = privateKey.export({ type: "pkcs8", format: "pem" }).toString();
@@ -51,11 +52,15 @@ describe("구글 플레이 상품 표(11-26 콘솔 등록과 같아야 한다)",
     assert.ok(!isPurchaseToken("has space in it ........................"));
     assert.ok(!isPurchaseToken(undefined));
   });
-  it("1단계에 파는 것은 구독 둘 + 스타트팩 — 크레딧 묶음은 2단계", () => {
-    assert.deepEqual([...SELLING_NOW], ["family_pass", "family_pass_yearly", "starter_pack"]);
+  it("지금 파는 것은 구독 둘 + 스타트팩 + 크레딧 셋(2단계, 2026-12-04)", () => {
+    assert.deepEqual([...SELLING_NOW], ["family_pass", "family_pass_yearly", "starter_pack", "credit_pack_1", "credit_pack_2", "credit_pack_3"]);
     assert.ok(isSellingNow("starter_pack"));
-    assert.ok(!isSellingNow("credit_pack_1"));
+    assert.ok(isSellingNow("credit_pack_1"));
+    assert.ok(!isSellingNow("credit_pack_4"));
     assert.ok(!isSellingNow(undefined));
+  });
+  it("관리실 묶음 순서 → 상품 ID, 플레이에 없는 순서는 null", () => {
+    assert.deepEqual([0, 1, 2, 3, -1].map(creditProductAt), ["credit_pack_1", "credit_pack_2", "credit_pack_3", null, null]);
   });
   it("정기 결제 관리 주소", () => {
     assert.equal(
@@ -196,7 +201,9 @@ describe("구글 응답 해석", () => {
       acknowledged: false,
       orderId: "GPA.1",
       test: true,
+      quantity: 1,
     });
+    assert.deepEqual([undefined, 0, 1, 3, 99, 2.5].map((quantity) => readProduct({ purchaseState: 0, quantity }).quantity), [1, 1, 1, 3, 20, 1]);
     assert.equal(readProduct({ purchaseState: 2 }).pending, true);
     assert.equal(readProduct({ purchaseState: 1 }).paid, false);
   });

@@ -5,6 +5,7 @@ import type { GooglePlayClient } from "./google-play.ts";
 import { GooglePlayError } from "./google-play.ts";
 import {
   SYNC_MAX_CHECKS,
+  creditPackAt,
   needsCheck,
   parseOffered,
   summarize,
@@ -15,6 +16,7 @@ import {
   type BillingTerms,
   type PurchaseRow,
 } from "./google-play-server.ts";
+import { DEFAULT_CREDIT_PACKS } from "./plans.ts";
 
 const NOW = Date.parse("2026-12-01T00:00:00Z");
 const TOKEN = "tok." + "a".repeat(40);
@@ -22,6 +24,11 @@ const TERMS: BillingTerms = {
   monthly: { priceWon: 9900, booksPerMonth: 4, drawTokensPerMonth: 5, drawTokensFirstMonth: 10 },
   yearly: { priceWon: 99000, booksPerMonth: 4, drawTokensPerMonth: 5, drawTokensFirstMonth: 10 },
   starter: { priceWon: 4900, books: 1, familyCharacters: 1 },
+  creditPacks: [
+    { priceWon: 4900, credits: 50 },
+    { priceWon: 9900, credits: 105 },
+    { priceWon: 19900, credits: 220 },
+  ],
 };
 
 type Call = { method: "GET" | "POST"; path: string };
@@ -158,7 +165,8 @@ describe("구독 확인 — 구글에 묻고, DB 에 적고, 확정", () => {
   it("파는 상품·토큰 모양이 아니면 구글에 묻지도 않는다", async () => {
     const { gp, calls } = fakeGoogle({});
     for (const [p, t] of [
-      ["credit_pack_1", TOKEN],
+      ["credit_pack_9", TOKEN],
+      ["credit_pack_1", "짧음"],
       ["family_pass", "짧음"],
       ["nope", TOKEN],
       [42, TOKEN],
@@ -191,6 +199,70 @@ describe("스타트팩 확인", () => {
   });
 });
 
+describe("크레딧 묶음 확인 — 한 번만 주고 소비(다시 살 수 있게)", () => {
+  const paid = { purchaseState: 0, consumptionState: 0, acknowledgementState: 0, orderId: "GPA.7777-0000", purchaseType: 0 };
+  const apply = (data: unknown) => ({ google_play_apply_credits: { data }, google_play_mark_ack: { data: true } });
+
+  it("결제됨: 관리실 묶음의 크레딧 수로 적고 확정 대신 소비한다", async () => {
+    const { gp, calls } = fakeGoogle({ ":consume": {}, "/purchases/products/credit_pack_2/tokens/": paid });
+    const { db, calls: dbCalls } = fakeDb(apply({ ok: true, granted: true, credit_left: 155 }));
+    const r = await verifyPurchase(db, "credit_pack_2", TOKEN, deps(gp));
+    assert.deepEqual(r, { ok: true, productId: "credit_pack_2", plan: null, endsAt: null, granted: true, credits: 105, creditLeft: 155 });
+    const a = dbCalls[0].args;
+    assert.deepEqual([a.p_credits, a.p_amount, a.p_test, a.p_paid, a.p_pending, a.p_acknowledged], [105, 9900, true, true, false, false]);
+    assert.equal(Object.keys(a).length, 10);
+    assert.ok(calls.some((c) => c.method === "POST" && c.path.endsWith(":consume")));
+    assert.ok(!calls.some((c) => c.path.endsWith(":acknowledge")));
+    assert.ok(dbCalls.some((c) => c.fn === "google_play_mark_ack"));
+  });
+  it("소비가 안 되면 크레딧은 준 채로 남기고 확정 표시는 하지 않는다 — 다음 동기화가 다시 한다", async () => {
+    const { gp } = fakeGoogle({ ":consume": new GooglePlayError("x", 500), "/purchases/products/credit_pack_1/tokens/": paid });
+    const { db, calls } = fakeDb(apply({ ok: true, granted: true, credit_left: 50 }));
+    const r = await verifyPurchase(db, "credit_pack_1", TOKEN, deps(gp));
+    assert.equal(r.ok, true);
+    assert.ok(!calls.some((c) => c.fn === "google_play_mark_ack"));
+  });
+  it("이미 소비한 구매는 다시 소비하지 않는다", async () => {
+    const { gp, calls } = fakeGoogle({ "/purchases/products/credit_pack_1/tokens/": { ...paid, consumptionState: 1 } });
+    const { db, calls: dbCalls } = fakeDb(apply({ ok: true, granted: false, credit_left: 50 }));
+    const r = await verifyPurchase(db, "credit_pack_1", TOKEN, deps(gp));
+    assert.equal(r.ok && r.granted, false);
+    assert.equal(dbCalls[0].args.p_acknowledged, true);
+    assert.ok(!calls.some((c) => c.method === "POST"));
+  });
+  it("남의 토큰이면 409, 소비하지 않는다", async () => {
+    const { gp, calls } = fakeGoogle({ "/purchases/products/credit_pack_1/tokens/": paid });
+    const { db } = fakeDb(apply({ ok: false, reason: "other_owner" }));
+    const r = await verifyPurchase(db, "credit_pack_1", TOKEN, deps(gp));
+    assert.deepEqual(!r.ok && [r.status, r.code], [409, "other-owner"]);
+    assert.ok(!calls.some((c) => c.method === "POST"));
+  });
+  it("대기 중이면 주지 않고 pending, 취소된 구매는 not-paid — 둘 다 DB 에는 적는다", async () => {
+    for (const [state, code] of [
+      [2, "pending"],
+      [1, "not-paid"],
+    ] as const) {
+      const { gp, calls } = fakeGoogle({ "/purchases/products/credit_pack_1/tokens/": { purchaseState: state } });
+      const { db, calls: dbCalls } = fakeDb(apply({ ok: true, granted: false }));
+      const r = await verifyPurchase(db, "credit_pack_1", TOKEN, deps(gp));
+      assert.equal(!r.ok && r.code, code);
+      assert.equal(dbCalls[0].args.p_paid, false);
+      assert.ok(!calls.some((c) => c.method === "POST"));
+    }
+  });
+  it("한 번에 여러 개 샀으면 그만큼", async () => {
+    const { gp } = fakeGoogle({ ":consume": {}, "/purchases/products/credit_pack_3/tokens/": { ...paid, quantity: 3 } });
+    const { db, calls } = fakeDb(apply({ ok: true, granted: true, credit_left: 660 }));
+    await verifyPurchase(db, "credit_pack_3", TOKEN, deps(gp));
+    assert.deepEqual([calls[0].args.p_credits, calls[0].args.p_amount], [660, 59700]);
+  });
+  it("관리실이 묶음을 줄였어도 이미 산 사람에게는 기본 묶음 값으로", () => {
+    assert.deepEqual(creditPackAt([{ priceWon: 1000, credits: 9 }], 0), { priceWon: 1000, credits: 9 });
+    assert.deepEqual(creditPackAt([{ priceWon: 1000, credits: 9 }], 2), DEFAULT_CREDIT_PACKS[2]);
+    assert.equal(creditPackAt([], 9), null);
+  });
+});
+
 describe("동기화 — 다시 물을 때 · 요약 · 앱이 보낸 내 구매", () => {
   const row = (o: Partial<PurchaseRow>): PurchaseRow => ({
     token: TOKEN,
@@ -214,7 +286,33 @@ describe("동기화 — 다시 물을 때 · 요약 · 앱이 보낸 내 구매"
     assert.equal(needsCheck(row({ kind: "product", product_id: "starter_pack", state: "paid", granted: true }), NOW), false);
     assert.equal(needsCheck(row({ kind: "product", product_id: "starter_pack", state: "paid", granted: true, acknowledged: false }), NOW), true);
     assert.equal(needsCheck(row({ kind: "product", product_id: "starter_pack", state: "cancelled", acknowledged: false }), NOW), false);
-    assert.equal(needsCheck(row({ product_id: "credit_pack_1", acknowledged: false }), NOW), false, "아직 안 파는 상품");
+    assert.equal(needsCheck(row({ product_id: "credit_pack_9", acknowledged: false }), NOW), false, "안 파는 상품");
+  });
+  it("needsCheck: 준 크레딧도 산 뒤 14일은 12시간에 한 번 다시 본다(환불되면 남은 크레딧을 막으려고)", () => {
+    const at = (h: number) => new Date(NOW - h * 3_600_000).toISOString();
+    const lot = (bought: number, checked: number, o: Partial<PurchaseRow> = {}) =>
+      row({ kind: "product", product_id: "credit_pack_1", state: "paid", granted: true, expires_at: null, created_at: at(bought), checked_at: at(checked), ...o });
+    assert.equal(needsCheck(lot(48, 13), NOW), true);
+    assert.equal(needsCheck(lot(48, 11), NOW), false);
+    assert.equal(needsCheck(lot(15 * 24, 48), NOW), false, "14일이 지났다");
+    assert.equal(needsCheck(lot(48, 13, { state: "cancelled" }), NOW), false, "이미 취소로 적혔다");
+    assert.equal(needsCheck(lot(48, 13, { created_at: undefined }), NOW), false, "22번 SQL 전에는 산 날을 모른다");
+    assert.equal(needsCheck(lot(1, 0, { acknowledged: false }), NOW), true, "소비가 안 된 것은 바로");
+  });
+  it("syncPurchases: 확정 안 된 것 → 구독 → 환불 다시 보기 순서로 묻는다", async () => {
+    const old = new Date(NOW - 13 * 3_600_000).toISOString();
+    const watch = Array.from({ length: 7 }, (_, i) =>
+      row({ kind: "product", product_id: "credit_pack_1", state: "paid", granted: true, expires_at: null, token: `watch.${i}${"w".repeat(30)}`, created_at: old, checked_at: old }),
+    );
+    const list = [...watch, row({ token: `sub.${"s".repeat(30)}`, checked_at: old }), row({ kind: "product", product_id: "credit_pack_2", state: "paid", granted: true, acknowledged: false, expires_at: null, token: `unack.${"u".repeat(30)}` })];
+    const { gp, calls } = fakeGoogle({ "subscriptionsv2/tokens/": activeSub, ":consume": {}, ":acknowledge": {}, "/purchases/products/": { purchaseState: 0 } });
+    const db: BillingDb = { rpc: (fn) => Promise.resolve({ data: fn === "google_play_my_purchases" ? list : { ok: true }, error: null }) };
+    await syncPurchases(db, deps(gp), []);
+    const asked = calls.filter((c) => c.method === "GET").map((c) => c.path);
+    assert.equal(asked.length, SYNC_MAX_CHECKS);
+    assert.ok(asked[0].includes("unack."));
+    assert.ok(asked[1].includes("sub."));
+    assert.ok(asked[2].includes("watch."));
   });
   it("summarize: 살아 있는 구독(가장 늦게 끝나는 것)과 스타트팩", () => {
     const s = summarize(
@@ -233,7 +331,8 @@ describe("동기화 — 다시 물을 때 · 요약 · 앱이 보낸 내 구매"
   it("parseOffered: 파는 상품·토큰 모양만, 10개까지", () => {
     const many = Array.from({ length: 12 }, (_, i) => ({ productId: "family_pass", purchaseToken: `tok.${i}${"b".repeat(30)}` }));
     assert.equal(parseOffered({ purchases: many }).length, 10);
-    assert.deepEqual(parseOffered({ purchases: [{ productId: "credit_pack_1", purchaseToken: TOKEN }, { productId: "family_pass" }] }), []);
+    assert.deepEqual(parseOffered({ purchases: [{ productId: "credit_pack_9", purchaseToken: TOKEN }, { productId: "family_pass" }] }), []);
+    assert.deepEqual(parseOffered({ purchases: [{ productId: "credit_pack_1", purchaseToken: TOKEN }] }), [{ productId: "credit_pack_1", purchaseToken: TOKEN }]);
     assert.deepEqual(parseOffered(null), []);
     assert.deepEqual(parseOffered({ purchases: "x" }), []);
   });

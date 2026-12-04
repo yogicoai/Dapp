@@ -852,7 +852,7 @@ export default function SettingsPage() {
               </Link>
             </div>
             <p className="-mt-1 text-[11px] font-medium text-neutral-500">
-              결제는 곧 열려요. &apos;요금제&apos;에서 가족 패스를 미리 볼 수 있어요.
+              결제는 안드로이드 앱의 &apos;요금제&apos;에서 할 수 있어요. 산 것은 웹에서도 그대로 써요.
             </p>
           </section>
 

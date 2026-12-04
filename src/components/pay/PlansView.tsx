@@ -16,6 +16,7 @@ import { useTheme } from "@/components/ThemeProvider";
 import { PAY_DEMO, checkoutHref } from "@/lib/pay-demo";
 import { useAppShell } from "@/lib/app-shell-client";
 import { GooglePlayBuy } from "@/components/billing/GooglePlayBuy";
+import { CreditBalance, GooglePlayCredits } from "@/components/billing/GooglePlayCredits";
 import { PLAY_STORE_APP_URL } from "@/lib/google-play-products";
 import {
   CREDIT_USE_LABEL,
@@ -168,7 +169,7 @@ export function PlansView({ offer = DEFAULT_OFFER_VIEW, siteInfo }: { offer?: Of
                 key={period}
                 product={period === "yearly" ? "family_pass_yearly" : "family_pass"}
                 label="가족 패스 시작하기"
-                soonNote="곧 앱에서 바로 결제할 수 있어요."
+                soonNote="앱을 최신 버전으로 업데이트한 뒤 다시 열어 주세요."
                 noteId="pass-soon"
               />
             </div>
@@ -220,7 +221,7 @@ export function PlansView({ offer = DEFAULT_OFFER_VIEW, siteInfo }: { offer?: Of
             <GooglePlayBuy
               product="starter_pack"
               label="스타트팩으로 시작하기"
-              soonNote="스타트팩은 결제가 열리면 살 수 있어요."
+              soonNote="앱을 최신 버전으로 업데이트한 뒤 다시 열어 주세요."
               noteId="starter-soon"
             />
           </div>
@@ -266,42 +267,48 @@ export function PlansView({ offer = DEFAULT_OFFER_VIEW, siteInfo }: { offer?: Of
         </Card>
       )}
 
-      {/* 크레딧 — 플랜에 든 몫을 다 쓴 뒤 더할 때. 값은 관리실 설정. 시연 중에는 묶음 한 줄이 결제하기로 가는 링크 */}
+      {/* 크레딧 — 플랜에 든 몫을 다 쓴 뒤 더할 때. 값은 관리실 설정. 앱 안에서는 구글 플레이로 산다(2026-12-04),
+          시연 중에는 묶음 한 줄이 결제하기로 가는 링크, 그 밖의 웹은 값만 보이고 앱으로 안내한다 */}
       <Card id="credits" labelledBy="credit-title" className="scroll-mt-16">
         <CardTitle id="credit-title">더 필요할 때는 크레딧</CardTitle>
-        <ul className="flex flex-col gap-2">
-          {offer.creditPacks.map((p) => {
-            const inner = (
-              <>
-                <span className="text-[15px] font-extrabold text-neutral-800">{creditsText(p.credits)}</span>
-                <span className="flex items-center gap-1.5 text-[15px] font-extrabold tabular-nums" style={{ color: colors.accentDark }}>
-                  {won(p.priceWon)}
-                  {demoPay && (
-                    <span aria-hidden className="text-[17px] leading-none">
-                      ›
-                    </span>
+        <CreditBalance className="mb-3" />
+        {inApp ? (
+          <GooglePlayCredits packs={offer.creditPacks} />
+        ) : (
+          <ul className="flex flex-col gap-2">
+            {offer.creditPacks.map((p) => {
+              const inner = (
+                <>
+                  <span className="text-[15px] font-extrabold text-neutral-800">{creditsText(p.credits)}</span>
+                  <span className="flex items-center gap-1.5 text-[15px] font-extrabold tabular-nums" style={{ color: colors.accentDark }}>
+                    {won(p.priceWon)}
+                    {demoPay && (
+                      <span aria-hidden className="text-[17px] leading-none">
+                        ›
+                      </span>
+                    )}
+                  </span>
+                </>
+              );
+              const row = "flex min-h-[52px] items-center justify-between gap-2 rounded-[20px] bg-stone-50 px-4 py-3 shadow-[inset_0_0_0_1px_#f0ede8]";
+              return (
+                <li key={p.priceWon}>
+                  {!demoPay ? (
+                    <div className={row}>{inner}</div>
+                  ) : (
+                    <Link
+                      href={checkoutHref("credit", p.priceWon)}
+                      className={`${row} transition hover:bg-stone-100 active:translate-y-[2px] ${FOCUS}`}
+                    >
+                      {inner}
+                      <span className="sr-only">결제하러 가기</span>
+                    </Link>
                   )}
-                </span>
-              </>
-            );
-            const row = "flex min-h-[52px] items-center justify-between gap-2 rounded-[20px] bg-stone-50 px-4 py-3 shadow-[inset_0_0_0_1px_#f0ede8]";
-            return (
-              <li key={p.priceWon}>
-                {!demoPay ? (
-                  <div className={row}>{inner}</div>
-                ) : (
-                  <Link
-                    href={checkoutHref("credit", p.priceWon)}
-                    className={`${row} transition hover:bg-stone-100 active:translate-y-[2px] ${FOCUS}`}
-                  >
-                    {inner}
-                    <span className="sr-only">결제하러 가기</span>
-                  </Link>
-                )}
-              </li>
-            );
-          })}
-        </ul>
+                </li>
+              );
+            })}
+          </ul>
+        )}
         <p className="mt-4 text-[13px] font-extrabold text-neutral-700">이렇게 써요</p>
         <ul className="mt-1.5 flex flex-col gap-1">
           {CUSTOMER_CREDIT_USES.map((k) => (
@@ -313,8 +320,19 @@ export function PlansView({ offer = DEFAULT_OFFER_VIEW, siteInfo }: { offer?: Of
         </ul>
         <p className="mt-2.5 break-keep text-[13px] font-medium leading-relaxed text-neutral-500">
           가족 패스·스타트팩에 든 몫을 다 쓴 뒤에 더할 때 써요.{" "}
-          {!demoPay ? "크레딧은 결제가 열리면 살 수 있어요." : "묶음을 누르면 결제하기로 가요."}
+          {inApp
+            ? "산 크레딧은 같은 계정이면 웹사이트에서도 써요."
+            : !demoPay
+              ? "크레딧은 안드로이드 앱에서 살 수 있어요. 산 크레딧은 같은 계정으로 이 웹사이트에서도 그대로 써요."
+              : "묶음을 누르면 결제하기로 가요."}
         </p>
+        {!inApp && !demoPay && (
+          <div className="mt-4">
+            <BigLink href={PLAY_STORE_APP_URL} colors={colors}>
+              앱에서 크레딧 사기
+            </BigLink>
+          </div>
+        )}
         {demoPay && <DemoPayNote />}
       </Card>
 

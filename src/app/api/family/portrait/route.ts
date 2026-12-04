@@ -72,6 +72,7 @@ export const maxDuration = 60;
  * 셈은 DB(family_portraits, supabase/family-portraits.sql)가 하고, 브라우저는 차감하지 않는다.
  * 관리실이 더해 준 '캐릭터 무료 생성'(2026-10-19, supabase-family-draw-credits.sql)은 화면이 무료로 보여 준 그리기
  * (expectedCost 0)에 DB 가 쿠키 대신 쓴다 — 응답의 freeUsed · freeLeft 로 화면이 안내 숫자를 맞춘다.
+ * 산 크레딧(2026-12-04)은 화면이 크레딧으로 보여 준 그리기(creditCost)에만 쓴다 — 응답의 creditUsed · creditLeft.
  * 펜선 또렷한 수채화(2026-10-19 — lib/family-portrait-prompt PENLINE): fe 시험 뒤 사장님 "전체에 반영"으로 **모든 회원의 기본**이다.
  *   그림체 글·얼굴 펜선 줄이 바뀌고, 그림체 견본은 빨간 모자 1쪽(PENLINE_SAMPLE), 같은 가족 그림(옛 수채화)은 붙이지 않는다.
  *   penline:false(예전 수채화)는 fe(isDevUser)만 받는다 — 비교용. 다른 회원이 보내도 펜선으로 그린다.
@@ -180,6 +181,10 @@ type Charge = {
   freeUsed: boolean;
   /** 남은 무료 생성 — 옛 함수(무료 횟수 전)는 null */
   freeLeft: number | null;
+  /** 산 크레딧으로 그렸으면 쓴 수(supabase-credit-packs.sql) — 되돌리면 그 크레딧도 돌아온다 */
+  creditUsed: number;
+  /** 남은 크레딧 — 크레딧으로 그린 때만 */
+  creditLeft: number | null;
 };
 
 type DbError = { code?: string; message?: string } | null;
@@ -247,13 +252,19 @@ function parseInput(body: unknown): Input | string {
       ? b.expectedCost
       : undefined;
 
+  // 산 크레딧으로 그릴 때 화면이 보여 준 크레딧 값(선택) — 1 이상 정수만
+  const creditCost =
+    typeof b.creditCost === "number" && Number.isInteger(b.creditCost) && b.creditCost > 0 && b.creditCost <= 100_000
+      ? b.creditCost
+      : undefined;
+
   // 사진이 이번 방문에 이미 거절됐다(화면이 알려 준다) — true 만 받는다. 값은 똑같이 받는다(건너뛰는 건 거절될 그리기뿐).
   const skipPhotoDraw = b.skipPhotoDraw === true;
 
   // 펜선 또렷한 수채화 — 기본으로 켠다. false(예전 수채화)는 fe 만 — handlePost 가 다른 회원은 다시 켠다.
   const penline = b.penline !== false;
 
-  return { memberId, role, callName, gender, age, looks, styleRef, expectedCost, skipPhotoDraw, penline };
+  return { memberId, role, callName, gender, age, looks, styleRef, expectedCost, creditCost, skipPhotoDraw, penline };
 }
 
 /**
@@ -290,6 +301,7 @@ function missingFunction(error: DbError): boolean {
 function refundNote(charge: Charge, refunded: boolean): string {
   if (!refunded) return "";
   if (charge.charged > 0) return " 쿠키는 돌려드렸어요.";
+  if (charge.creditUsed > 0) return " 크레딧은 돌려드렸어요.";
   if (charge.freeUsed) return " 무료 생성 횟수는 돌려드렸어요.";
   return "";
 }
@@ -298,7 +310,7 @@ function refundNote(charge: Charge, refunded: boolean): string {
 type ChargeReply =
   | { status: "ok"; charge: Charge }
   | { status: "busy"; draws: number; retryAfter: number; tokens: number | null }
-  | { status: "price"; cost: number; draws: number; tokens: number | null; freeLeft: number | null };
+  | { status: "price"; cost: number; creditCost: number | null; draws: number; tokens: number | null; freeLeft: number | null };
 
 function readCharge(data: unknown): ChargeReply | null {
   const d = data as Record<string, unknown> | null;
@@ -312,7 +324,9 @@ function readCharge(data: unknown): ChargeReply | null {
   if (d.status === "price") {
     const cost = Number(d.cost);
     if (!Number.isInteger(cost)) return null;
-    return { status: "price", cost, draws: Number.isInteger(draws) ? draws : 0, tokens, freeLeft };
+    const credit = Number(d.credit_cost);
+    const creditCost = Number.isInteger(credit) && credit > 0 ? credit : null;
+    return { status: "price", cost, creditCost, draws: Number.isInteger(draws) ? draws : 0, tokens, freeLeft };
   }
   if (d.status !== "ok") return null;
   const draw = Number(d.draw);
@@ -328,6 +342,8 @@ function readCharge(data: unknown): ChargeReply | null {
       tokens,
       freeUsed: d.free_used === true,
       freeLeft,
+      creditUsed: Number.isInteger(Number(d.credit_used)) ? Math.max(0, Number(d.credit_used)) : 0,
+      creditLeft: typeof d.credit_left === "number" && Number.isInteger(d.credit_left) && d.credit_left >= 0 ? d.credit_left : null,
     },
   };
 }
@@ -697,10 +713,13 @@ async function handlePost(request: Request) {
     let data: unknown;
     let error: DbError;
     try {
-      ({ data, error } = await caller.db.rpc("charge_family_portrait", {
-        p_member: input.memberId,
-        p_expected: input.expectedCost ?? null,
-      }));
+      ({ data, error } =
+        input.creditCost !== undefined
+          ? await caller.db.rpc("charge_family_portrait_credit", { p_member: input.memberId, p_credit: input.creditCost })
+          : await caller.db.rpc("charge_family_portrait", {
+              p_member: input.memberId,
+              p_expected: input.expectedCost ?? null,
+            }));
     } catch (e) {
       console.error("[family/portrait] 값 받기 실패", e);
       return fail(500, "쿠키를 받지 못했어요. 잠시 뒤 다시 해 주세요.", "charge");
@@ -712,7 +731,7 @@ async function handlePost(request: Request) {
         return fail(503, "가족 그리기 준비가 아직 안 됐어요. 관리자에게 알려 주세요.", "setup");
       }
       if (error.code === "22003" || (error.message ?? "").includes("부족")) {
-        return fail(402, "쿠키가 모자라요.", "insufficient");
+        return fail(402, input.creditCost !== undefined ? "크레딧이 모자라요." : "쿠키가 모자라요.", "insufficient");
       }
       console.error("[family/portrait] 값 받기 거절", error.code, error.message);
       return fail(500, "쿠키를 받지 못했어요. 잠시 뒤 다시 해 주세요.", "charge");
@@ -733,7 +752,8 @@ async function handlePost(request: Request) {
     }
     if (reply.status === "price") {
       // 화면이 보여 준 값보다 비싸다 — 동의 없이 더 깎지 않는다. 값은 안 받았다.
-      return fail(409, `이번 그리기는 쿠키 ${reply.cost}개예요. 다시 확인해 주세요.`, "price", {
+      const what = reply.creditCost !== null ? `크레딧 ${reply.creditCost}개` : `쿠키 ${reply.cost}개`;
+      return fail(409, `이번 그리기는 ${what}예요. 다시 확인해 주세요.`, "price", {
         cost: reply.cost,
         draws: reply.draws,
         tokens: reply.tokens,
@@ -1032,6 +1052,7 @@ async function handlePost(request: Request) {
     // 관리실이 더해 준 무료 생성 — 썼나 · 남은 횟수(화면이 안내 숫자를 맞춘다)
     ...(charge ? { freeUsed: charge.freeUsed } : {}),
     ...(charge && charge.freeLeft !== null ? { freeLeft: charge.freeLeft } : {}),
+    ...(charge && charge.creditUsed > 0 ? { creditUsed: charge.creditUsed, creditLeft: charge.creditLeft } : {}),
     ...(pic.headRatio !== undefined ? { headRatio: pic.headRatio } : {}),
     ...(pic.bodyStretch !== undefined ? { bodyStretch: pic.bodyStretch } : {}),
     ...(fallback ? { photoFallback: fallback } : {}),

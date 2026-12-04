@@ -7,7 +7,7 @@
  * (pay-demo.guard 가 요금제 화면에 이 한 가지만 들이고, google-play-client.guard 가 이 길의 모양을 지킨다).
  *
  * 무엇을 보이나:
- *  · 결제 다리가 없거나(웹·옛 앱 1.0.0) 서버가 결제 준비 전 → 지금처럼 '결제는 곧 열려요'
+ *  · 결제 다리가 없거나(옛 앱 1.0.0) 서버가 결제 준비 전 → '앱을 업데이트해 주세요'
  *  · 로그인 전 → 로그인하러 가기
  *  · 구글로 산 가족 패스가 살아 있으면 → '이용 중' + 플레이 스토어 정기 결제 관리(해지는 거기서)
  *  · 스타트팩을 이미 샀으면 → '이미 샀어요'(한 번만 사는 상품)
@@ -15,6 +15,7 @@
  */
 
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { useTheme } from "@/components/ThemeProvider";
 import { BigLink, Card, CardTitle, FOCUS, LockedButton, SkeletonCard } from "@/components/pay/pay-ui";
 // 어른 확인(곱셈) — 웹 결제하기와 같은 창. 아이가 모르고 결제하지 않게 구글 결제 창 앞에 끼운다(가족 정책, 2026-11-26)
@@ -31,8 +32,8 @@ const PASS_NAME: Readonly<Record<string, string>> = {
 };
 
 /** 어른 확인 문제 — 웹 결제하기의 어른 확인과 같은 규칙(두 자리 12~19 × 한 자리 3~9). 시연 모듈은 결제 쪽에서 가져오지 않아 여기 둔다. */
-type ParentQuestion = { a: number; b: number };
-function newParentQuestion(): ParentQuestion {
+export type ParentQuestion = { a: number; b: number };
+export function newParentQuestion(): ParentQuestion {
   return { a: 12 + Math.floor(Math.random() * 8), b: 3 + Math.floor(Math.random() * 7) };
 }
 
@@ -91,7 +92,7 @@ export function GooglePlayManageCard() {
               ? "스타트팩을 구글 플레이로 샀어요. 만든 동화는 계속 남아요."
               : ready
                 ? "구글 플레이로 산 가족 패스가 아직 없어요."
-                : "결제는 곧 앱에서 바로 할 수 있어요."}
+                : "앱을 최신 버전으로 업데이트하면 여기서 바로 결제할 수 있어요."}
           </p>
           <BigLink href="/plans" colors={colors}>
             요금제 보기
@@ -161,7 +162,7 @@ export function GooglePlayBuy({
     const code = status.kind === "unavailable" ? status.reason : `no-item ${product}`;
     return (
       <>
-        <LockedButton describedBy={noteId}>{isPass ? "결제는 곧 열려요" : "곧 열려요"}</LockedButton>
+        <LockedButton describedBy={noteId}>지금은 결제할 수 없어요</LockedButton>
         {note(soonNote)}
         <p className="mt-1 break-all text-center text-[10px] font-medium leading-snug text-neutral-400">확인 코드: {code}</p>
       </>
@@ -248,18 +249,21 @@ export function GooglePlayBuy({
 
   return (
     <>
-      {question && (
-        <ParentCheck
-          colors={colors}
-          question={question}
-          onPass={() => {
-            setQuestion(null);
-            void buy();
-          }}
-          onWrong={() => setQuestion(newParentQuestion())}
-          onClose={() => setQuestion(null)}
-        />
-      )}
+      {/* 카드의 흐림 효과(backdrop-blur)가 fixed 창을 카드 안에 가둔다 — 어른 확인은 body 바로 아래에 띄운다(2026-12-04) */}
+      {question &&
+        createPortal(
+          <ParentCheck
+            colors={colors}
+            question={question}
+            onPass={() => {
+              setQuestion(null);
+              void buy();
+            }}
+            onWrong={() => setQuestion(newParentQuestion())}
+            onClose={() => setQuestion(null)}
+          />,
+          document.body,
+        )}
       <button
         type="button"
         onClick={askParent}

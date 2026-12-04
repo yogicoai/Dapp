@@ -327,6 +327,8 @@ export type ProductStatus = {
   acknowledged: boolean;
   orderId: string | null;
   test: boolean;
+  /** 한 번에 산 수량 — 플레이에서 여러 개 구매를 켜지 않으면 늘 1 */
+  quantity: number;
 };
 
 export function readProduct(r: ProductPurchase): ProductStatus {
@@ -337,5 +339,6 @@ export function readProduct(r: ProductPurchase): ProductStatus {
     acknowledged: r.acknowledgementState === 1,
     orderId: r.orderId ?? null,
     test: r.purchaseType === 0,
+    quantity: typeof r.quantity === "number" && Number.isInteger(r.quantity) && r.quantity > 1 ? Math.min(r.quantity, 20) : 1,
   };
 }

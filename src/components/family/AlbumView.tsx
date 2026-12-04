@@ -45,6 +45,7 @@ import {
   showsLooksChanged,
   showsOnHome,
   type FamilyMember,
+  type DrawCredits,
 } from "@/lib/family";
 import type { FamilyStudio } from "@/lib/family-studio";
 import type { ChildPrefs, Gender } from "@/lib/prefs";
@@ -62,6 +63,7 @@ export function AlbumView({
   tokens,
   master,
   freeDraws = 0,
+  wallet,
   onHome,
   onCard,
   onChanged,
@@ -84,6 +86,8 @@ export function AlbumView({
   master: boolean;
   /** 관리실이 더해 준 무료 생성 남은 횟수 — 쿠키가 드는 그리기에 먼저 쓴다(lib/family drawPrices) */
   freeDraws?: number;
+  /** 산 크레딧(lib/credit-wallet) — 무료 생성 다음에 쓴다. 관리자·크레딧 없음이면 안 준다 */
+  wallet?: DrawCredits;
   onHome: () => void;
   onCard: (id: string) => void;
   /** '모습이 바뀌었어요' 카드 — 다시 그릴지 묻는 시트를 연다 */
@@ -118,13 +122,12 @@ export function AlbumView({
   const isChanged = (m: FamilyMember) => isActive(m) && showsLooksChanged(m, child);
   const changedList = byRoleOrder(family.filter(isChanged));
   // '얼굴 고정하기' 카드의 무료 표시 — 보이는 순서(가족 → 단짝 친구)대로 앞사람부터. 한 명만 눌러도 카드보다 비싸지 않다.
-  const freeIds = new Set(
+  const fixPrices = new Map(
     priceMembers(
       [...kinActive, ...friendsActive].filter((m) => !m.portrait && !m.draft),
       master ? 0 : freeDraws,
-    )
-      .filter((r) => r.free)
-      .map((r) => r.m.id),
+      wallet,
+    ).map((r) => [r.m.id, r] as const),
   );
 
   const card = (m: FamilyMember) => {
@@ -137,7 +140,8 @@ export function AlbumView({
         colors={colors}
         changed={changed}
         looksPicked={hasPickedLooks(m, child)}
-        free={freeIds.has(m.id)}
+        free={fixPrices.get(m.id)?.free ?? false}
+        credits={fixPrices.get(m.id)?.credits ?? 0}
         onClick={() => (changed ? onChanged(m.id) : onCard(m.id))}
       />
     );
@@ -246,6 +250,14 @@ export function AlbumView({
             캐릭터 무료 생성 {freeDraws}번이 있어요 · 쿠키 대신 먼저 써요
           </p>
         )}
+        {!master && wallet && wallet.left > 0 && (
+          <p
+            className="mt-2 break-keep rounded-2xl px-3.5 py-2 text-center text-xs font-extrabold"
+            style={{ background: colors.accentSoft, color: colors.accentDark }}
+          >
+            내 크레딧 {wallet.left}개
+          </p>
+        )}
 
         <p className="mt-5 text-sm font-extrabold text-neutral-500">
           우리 가족 · {kinActive.length}명 <span className="font-bold">(얼굴 고정 {kinActive.filter((m) => m.portrait).length}명)</span>
@@ -333,6 +345,7 @@ function MemberCard({
   changed,
   looksPicked,
   free,
+  credits,
   onClick,
 }: {
   member: FamilyMember;
@@ -343,6 +356,8 @@ function MemberCard({
   looksPicked: boolean;
   /** 관리실이 더해 준 무료 생성으로 고정할 수 있다 */
   free: boolean;
+  /** 산 크레딧으로 고정하면 그 값(0 이면 크레딧을 쓰지 않는다) */
+  credits: number;
   onClick: () => void;
 }) {
   const kid = isKidRole(m.role);
@@ -478,8 +493,8 @@ function MemberCard({
           </span>
         )}
         <span className="flex items-center gap-1 text-xs font-extrabold" style={{ color: colors.accentDark }}>
-          <CookieIcon size={14} />
-          얼굴 고정하기 · {free ? "무료" : `${cost}개`}
+          {credits === 0 && <CookieIcon size={14} />}
+          얼굴 고정하기 · {free ? "무료" : credits > 0 ? `크레딧 ${credits}개` : `${cost}개`}
         </span>
       </span>
     </button>

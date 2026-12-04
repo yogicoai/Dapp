@@ -43,7 +43,8 @@ describe("결제 전 생성 막기 — lib/create-access (사장님 2026-10-19 \
     const src = read("./create-access-server.ts");
     assert.ok(src.includes('caller.db.from("member_plans")'));
     assert.ok(src.includes("if (!error && canCreateWith(false,"));
-    assert.ok(src.includes("return !gate.error && gate.data === true;"), "크레딧 문지기가 오류일 때 열린다");
+    assert.ok(src.includes("if (!gate.error && gate.data === true) return true;"), "크레딧 문지기가 오류일 때 열린다");
+    assert.ok(src.includes("return !wallet.error && wallet.data === true;"), "산 크레딧 문지기가 오류일 때 열린다");
     assert.ok(!/SERVICE_ROLE|service_role/.test(src));
   });
 

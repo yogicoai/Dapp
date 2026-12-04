@@ -240,34 +240,54 @@ export function freeRedrawsLeft(draws: number | undefined): number {
  * 쓰지 않는다. 여러 명이면 앞사람부터 쓴다. 무료로 보인 그리기는 보낸 값 0 으로 서버에 가고, 서버는 그 그리기에만
  * 무료 횟수를 쓴다(요청이 닿는 순서와 상관없이 화면과 같게).
  */
-export type DrawPrice = { cost: number; free: boolean };
+export type DrawPrice = {
+  /** 쿠키 */
+  cost: number;
+  free: boolean;
+  /** 산 크레딧으로 그리면 그 값 — 없으면 크레딧을 쓰지 않는다 */
+  credits?: number;
+};
 
-export function drawPrices(drawsList: readonly (number | undefined)[], freeLeft: number): DrawPrice[] {
+/**
+ * 산 크레딧(2026-12-04 구글 결제 2단계) — 무료 생성 다음, 쿠키보다 먼저 쓴다. 처음 그리기는 character, 그 뒤 다시 그리기는 draw 값.
+ * 값은 관리실 '크레딧 쓰는 값'(lib/credit-wallet). 모자라면 그 사람은 예전처럼 쿠키로 보인다.
+ */
+export type DrawCredits = { left: number; character: number; draw: number };
+
+export function drawPrices(drawsList: readonly (number | undefined)[], freeLeft: number, wallet?: DrawCredits): DrawPrice[] {
   let left = Number.isFinite(freeLeft) ? Math.max(0, Math.floor(freeLeft)) : 0;
+  let credit = wallet && Number.isFinite(wallet.left) ? Math.max(0, Math.floor(wallet.left)) : 0;
   return drawsList.map((draws) => {
     const cost = nextDrawCost(draws);
     if (cost > 0 && left > 0) {
       left -= 1;
       return { cost: 0, free: true };
     }
+    const price = wallet && cost > 0 ? (cost === FAMILY_FIRST_COST ? wallet.character : wallet.draw) : 0;
+    if (price > 0 && credit >= price) {
+      credit -= price;
+      return { cost: 0, free: false, credits: price };
+    }
     return { cost, free: false };
   });
 }
 
 /** 한 사람만 그릴 때 */
-export function drawPrice(draws: number | undefined, freeLeft: number): DrawPrice {
-  return drawPrices([draws], freeLeft)[0];
+export function drawPrice(draws: number | undefined, freeLeft: number, wallet?: DrawCredits): DrawPrice {
+  return drawPrices([draws], freeLeft, wallet)[0];
 }
 
 /** 확인 창의 줄 — ROLE_ORDER 순서로 값을 매기고 무료 생성을 앞사람부터 쓴다. 그리기 요청도 이 결과를 따른다. */
 export function priceMembers<T extends Pick<FamilyMember, "role" | "draws">>(
   members: readonly T[],
   freeLeft: number,
+  wallet?: DrawCredits,
 ): (DrawPrice & { m: T })[] {
   const ordered = byRoleOrder(members);
   const prices = drawPrices(
     ordered.map((m) => m.draws),
     freeLeft,
+    wallet,
   );
   return ordered.map((m, i) => ({ m, ...prices[i] }));
 }

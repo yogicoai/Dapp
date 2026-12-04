@@ -2,7 +2,8 @@
  * 구글 플레이 구매를 확인하고 DB 에 적는 순서(서버 전용) — 경로 api/billing/google/verify · sync 가 부른다.
  *
  *   ① 구글에 직접 묻는다(앱이 보낸 토큰은 꾸밀 수 있다) → ② DB 함수(google_play_apply_*)가 토큰을 그 회원에게 묶고
- *      요금제·이번 달 몫·스타트팩 크레딧·결제 기록을 맞춘다 → ③ 이용권을 줬으면 구글에 확정(acknowledge, 3일 안).
+ *      요금제·이번 달 몫·스타트팩·크레딧·결제 기록을 맞춘다 → ③ 이용권을 줬으면 구글에 확정(acknowledge, 3일 안).
+ *      크레딧 묶음은 다시 살 수 있게 확정 대신 소비(consume)한다.
  *   확정을 못 했으면 다음 동기화가 다시 한다(DB 가 acknowledged 를 기억한다).
  *
  * DB 는 부른 회원의 로그인(caller.db) 그대로 부른다 — 서비스 키는 쓰지 않는다. 함수는 서버 열쇠(deps.key)가 맞아야 돈다.
@@ -15,6 +16,7 @@ import {
   GooglePlayError,
   acknowledgeProduct,
   acknowledgeSubscription,
+  consumeProduct,
   getProductPurchase,
   getSubscriptionPurchase,
   googlePlayProduct,
@@ -25,12 +27,15 @@ import {
   readSubscription,
   type GooglePlayClient,
 } from "./google-play.ts";
+import { DEFAULT_CREDIT_PACKS, type CreditPack } from "./plans.ts";
 
 /** 관리실 요금제 값 가운데 지급에 쓰는 것(lib/plans PlanTerms 와 같은 모양의 일부) */
 export type BillingTerms = {
   monthly: { priceWon: number; booksPerMonth: number; drawTokensPerMonth: number; drawTokensFirstMonth: number };
   yearly: { priceWon: number; booksPerMonth: number; drawTokensPerMonth: number; drawTokensFirstMonth: number };
   starter: { priceWon: number; books: number; familyCharacters: number };
+  /** 값이 싼 묶음부터 — credit_pack_1·2·3 이 0·1·2번째 */
+  creditPacks: readonly CreditPack[];
 };
 
 export type BillingDeps = {
@@ -66,8 +71,11 @@ export type VerifyOk = {
   /** 지금 요금제(member_plans.plan) · 끝나는 때 */
   plan: string | null;
   endsAt: string | null;
-  /** 이번 확인으로 이번 달 몫·스타트팩을 새로 줬나 */
+  /** 이번 확인으로 이번 달 몫·스타트팩·크레딧을 새로 줬나 */
   granted: boolean;
+  /** 크레딧 묶음이면 — 이 구매로 받은 수와 지금 남은 크레딧 */
+  credits?: number;
+  creditLeft?: number;
 };
 export type VerifyFail = { ok: false; status: number; code: VerifyCode; error: string };
 export type VerifyResult = VerifyOk | VerifyFail;
@@ -114,7 +122,14 @@ async function acknowledgeSafely(run: () => Promise<unknown>, db: BillingDb, key
   return true;
 }
 
-type ApplyRow = { ok?: boolean; reason?: string; plan?: string | null; ends_at?: string | null; granted?: boolean };
+type ApplyRow = {
+  ok?: boolean;
+  reason?: string;
+  plan?: string | null;
+  ends_at?: string | null;
+  granted?: boolean;
+  credit_left?: number;
+};
 
 async function applySubscription(db: BillingDb, productId: string, plan: "monthly" | "yearly", token: string, deps: BillingDeps): Promise<VerifyResult> {
   let raw;
@@ -193,12 +208,65 @@ async function applyStarter(db: BillingDb, productId: string, token: string, dep
   return { ok: true, productId, plan: r.plan ?? null, endsAt: r.ends_at ?? null, granted: r.granted === true };
 }
 
+/** 관리실 크레딧 묶음의 index 번째. 관리실이 묶음 수를 줄였어도 이미 산 사람에게는 기본 묶음 값으로 준다. */
+export function creditPackAt(packs: readonly CreditPack[], index: number): CreditPack | null {
+  return packs[index] ?? DEFAULT_CREDIT_PACKS[index] ?? null;
+}
+
+/**
+ * 크레딧 묶음 — 구글에 묻고, DB 에 한 번만 주고, **소비**한다(다시 살 수 있는 상품이라 확정 대신 소비. 소비하면 확정도 된다).
+ * 소비를 못 했으면 다음 동기화가 다시 한다 — 그 전에는 같은 묶음을 다시 살 수 없고, 3일 안에 못 하면 구글이 돌려준다.
+ */
+async function applyCredits(db: BillingDb, productId: string, index: number, token: string, deps: BillingDeps): Promise<VerifyResult> {
+  let raw;
+  try {
+    raw = await getProductPurchase(deps.gp, productId, token);
+  } catch (e) {
+    return googleFail(e);
+  }
+  const p = readProduct(raw);
+  const pack = creditPackAt((await deps.terms()).creditPacks, index);
+  if (!pack) return fail(400, "invalid");
+  const credits = clamp(pack.credits * p.quantity, 1, 1_000_000);
+  const { data, error } = await db.rpc("google_play_apply_credits", {
+    p_key: deps.key,
+    p_token: token,
+    p_product: productId,
+    p_paid: p.paid,
+    p_pending: p.pending,
+    p_order_id: orderOrNull(p.orderId),
+    p_acknowledged: p.consumed,
+    p_test: p.test,
+    p_amount: clamp(pack.priceWon * p.quantity, 0, 10_000_000),
+    p_credits: credits,
+  });
+  if (error) return dbFail(error);
+  const r = (data ?? {}) as ApplyRow;
+  if (r.ok === false) return fail(409, "other-owner");
+  if (p.paid && !p.consumed) {
+    await acknowledgeSafely(() => consumeProduct(deps.gp, productId, token), db, deps.key, token);
+  }
+  if (!p.paid) return fail(409, p.pending ? "pending" : "not-paid");
+  return {
+    ok: true,
+    productId,
+    plan: null,
+    endsAt: null,
+    granted: r.granted === true,
+    credits,
+    ...(typeof r.credit_left === "number" ? { creditLeft: r.credit_left } : {}),
+  };
+}
+
 /** 구매 하나 확인 — 앱이 결제 직후 보낸 토큰, 또는 동기화가 다시 묻는 토큰 */
 export async function verifyPurchase(db: BillingDb, productId: unknown, token: unknown, deps: BillingDeps): Promise<VerifyResult> {
   const product = googlePlayProduct(productId);
   if (!product || !isSellingNow(product.productId) || !isPurchaseToken(token)) return fail(400, "invalid");
   if (product.kind === "subscription" && product.plan) return applySubscription(db, product.productId, product.plan, token, deps);
   if (product.kind === "starter") return applyStarter(db, product.productId, token, deps);
+  if (product.kind === "credit" && product.creditPackIndex !== undefined) {
+    return applyCredits(db, product.productId, product.creditPackIndex, token, deps);
+  }
   return fail(400, "invalid");
 }
 
@@ -216,6 +284,8 @@ export type PurchaseRow = {
   granted: boolean;
   test: boolean;
   checked_at: string;
+  /** 22번 SQL 부터 — 산 지 얼마 안 된 크레딧의 환불을 다시 볼 때 쓴다 */
+  created_at?: string;
 };
 
 /** 다시 물을 때 — 30분 지났거나, 확정 전이거나, 만료가 지났는데 상태가 아직 살아 있을 때(갱신·만료를 맞춘다) */
@@ -223,6 +293,9 @@ export const SYNC_STALE_MS = 30 * 60_000;
 const SYNC_EXPIRED_RECHECK_MS = 2 * 60_000;
 /** 한 번 동기화에 구글에 묻는 최대 수 */
 export const SYNC_MAX_CHECKS = 6;
+/** 준 크레딧도 산 뒤 14일 동안은 하루에 두 번까지 다시 묻는다 — 환불되면 남은 크레딧을 막는다(청약철회 7일 + 여유) */
+const CREDIT_WATCH_MS = 14 * 86_400_000;
+const CREDIT_WATCH_EVERY_MS = 12 * 3_600_000;
 
 const LIVE_STATES = new Set(["SUBSCRIPTION_STATE_ACTIVE", "SUBSCRIPTION_STATE_IN_GRACE_PERIOD", "SUBSCRIPTION_STATE_CANCELED"]);
 
@@ -231,7 +304,9 @@ export function needsCheck(r: PurchaseRow, now: number): boolean {
   const age = now - Date.parse(r.checked_at);
   if (r.kind === "product") {
     if (r.state === "cancelled") return false;
-    return !r.granted || !r.acknowledged || (r.state === "pending" && age > SYNC_EXPIRED_RECHECK_MS);
+    if (!r.granted || !r.acknowledged || (r.state === "pending" && age > SYNC_EXPIRED_RECHECK_MS)) return true;
+    const bought = r.created_at ? Date.parse(r.created_at) : NaN;
+    return googlePlayProduct(r.product_id)?.kind === "credit" && now - bought < CREDIT_WATCH_MS && age > CREDIT_WATCH_EVERY_MS;
   }
   if (r.state === "SUBSCRIPTION_STATE_EXPIRED") return false; // 끝난 토큰은 되살아나지 않는다(다시 구독하면 새 토큰)
   if (!r.acknowledged) return true;
@@ -306,7 +381,10 @@ export async function syncPurchases(db: BillingDb, deps: BillingDeps, offered: r
   for (const o of offered) {
     if (!known.has(o.purchaseToken) && !todo.some((t) => t.token === o.purchaseToken)) todo.push({ productId: o.productId, token: o.purchaseToken });
   }
-  for (const r of list) if (needsCheck(r, now)) todo.push({ productId: r.product_id, token: r.token });
+  // 아직 안 준 것·확정 안 된 것 먼저, 그다음 구독, 환불 다시 보기는 맨 뒤(한 번에 묻는 수가 정해져 있다)
+  const order = (r: PurchaseRow) => (!r.granted && r.kind === "product") || !r.acknowledged ? 0 : r.kind === "subscription" ? 1 : 2;
+  const due = list.filter((r) => needsCheck(r, now)).sort((a, b) => order(a) - order(b));
+  for (const r of due) todo.push({ productId: r.product_id, token: r.token });
   let checked = 0;
   for (const t of todo.slice(0, SYNC_MAX_CHECKS)) {
     const r = await verifyPurchase(db, t.productId, t.token, deps);
