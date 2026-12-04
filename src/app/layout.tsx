@@ -6,6 +6,7 @@ import { BillingSync } from "@/components/BillingSync";
 import { ZoomLock } from "@/components/ZoomLock";
 import { ConsentGate } from "@/components/ConsentGate";
 import { ThemeProvider } from "@/components/ThemeProvider";
+import { TopTint } from "@/components/TopTint";
 import { APP_SHELL_BOOT_SCRIPT } from "@/lib/app-shell";
 import { APP_NAME } from "@/lib/brand";
 import { buildSiteMetadata } from "@/lib/seo";
@@ -80,6 +81,8 @@ export default function RootLayout({
           {/* 로그인한 뒤 한 번 — 구글 플레이로 산 가족 패스의 다음 달 결제·해지·새 달 몫을 맞춘다(lib/google-play-client) */}
           <BillingSync />
           <AppShellMark />
+          {/* 앱 위쪽 띠가 검게 보이지 않게 theme-color 를 화면 맨 위 색으로(앱 안에서만, lib/top-tint) */}
+          <TopTint />
           {/* 확대 막기 — PC Ctrl+휠·키보드, 아이폰 두 손가락(손가락 확대는 globals.css touch-action) */}
           <ZoomLock />
         </ThemeProvider>

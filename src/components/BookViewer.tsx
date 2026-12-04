@@ -2015,6 +2015,9 @@ export function BookViewer({
   return (
     <div
       className="fixed inset-0 select-none overflow-hidden bg-neutral-950"
+      // 앱 위쪽 띠의 색 — 쪽 그림(다른 서버)은 색을 읽을 수 없어, 흐린 그림이 깔린 맨 위의 보통 색을 적어 둔다(components/TopTint)
+      data-top-tint="#2a2a28"
+      data-top-tint-full=""
       // 고른 글꼴과 그 글꼴에 맞는 줄 간격을 .font-story가 받아 쓴다.
       style={
         {

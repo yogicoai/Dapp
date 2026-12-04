@@ -156,7 +156,8 @@ export function AppIntro() {
       aria-label={traveling ? "동화 나라로 이동 중" : `${theme.label} 도착`}
     >
       {/* ① 밤하늘 — 별 세 겹이 따로 반짝이고, 전체가 천천히 다가온다(앞으로 날아가는 느낌) */}
-      <div className="intro-sky absolute inset-0" />
+      {/* data-top-tint — 밤하늘 맨 위 색(그러데이션은 읽을 수 없어 적어 둔다, components/TopTint) */}
+      <div className="intro-sky absolute inset-0" data-top-tint="#0f1136" />
       <div className="absolute inset-0 motion-safe:animate-[intro-forward_6s_ease-out_forwards]">
         <span
           className="absolute left-0 top-0 h-px w-px rounded-full motion-safe:animate-[intro-twinkle_3.2s_ease-in-out_infinite]"
