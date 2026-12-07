@@ -4,7 +4,9 @@
  * DB 는 app_offer_settings 한 줄(supabase-offer-settings.sql). 표가 아직 없거나 칸이 비어 있으면 이 파일의 기본값이다 —
  * SQL 을 돌리기 전에도, DB 가 잠깐 멈춰도 사이트는 지금처럼 뜬다.
  *
- * 단계는 겹쳐서 열린다: 무료 ⊂ 스타트팩 ⊂ 가족 패스. 책마다 "어느 단계부터 열리나" 하나만 고른다.
+ * 단계는 둘이다: 무료(비회원도) ⊂ 결제 회원(스타트팩·가족 패스 월간·연간). 책마다 "무료로 여나" 하나만 고른다.
+ * 스타트팩·가족 패스는 서가의 세계명작·전래동화를 전부 듣는다(2026-12-07 사장님 "스타트팩/월/연간 결제했을 때 40권 다 푼다" —
+ * 예전엔 스타트팩이 명작·전래 10권씩이었다). DB 에 남은 예전 값 "starter"(스타트팩부터)는 결제 회원으로 읽는다.
  * 숨긴 책(hidden — 다듬는 중)은 서가에 안 보이므로 권수에 넣지 않는다(단계는 미리 골라 둘 수 있다).
  *
  * 순수 파일 — node --test 가 그대로 읽는다. 책 목록은 부르는 쪽이 넘긴다(lib/library-catalog).
@@ -17,7 +19,6 @@ import {
   DEFAULT_CREDIT_PACKS,
   DEFAULT_PLAN_TERMS,
   FREE,
-  STARTER,
   creditsText,
   won,
   type CreditPack,
@@ -30,21 +31,27 @@ import {
 
 /* ─────────────────────────── 단계 ─────────────────────────── */
 
-export type LibraryTier = "free" | "starter" | "pass";
-export const LIBRARY_TIERS: readonly LibraryTier[] = ["free", "starter", "pass"];
-const TIER_RANK: Readonly<Record<LibraryTier, number>> = { free: 0, starter: 1, pass: 2 };
+/** free = 누구나(비회원도) · pass = 결제 회원(스타트팩·가족 패스) */
+export type LibraryTier = "free" | "pass";
+export const LIBRARY_TIERS: readonly LibraryTier[] = ["free", "pass"];
+const TIER_RANK: Readonly<Record<LibraryTier, number>> = { free: 0, pass: 1 };
 
 /** 꼬리표·이력에 쓰는 짧은 이름 */
-export const TIER_LABEL: Readonly<Record<LibraryTier, string>> = { free: "무료", starter: "스타트팩", pass: "가족 패스" };
+export const TIER_LABEL: Readonly<Record<LibraryTier, string>> = { free: "무료", pass: "스타트팩·가족 패스" };
 /** 고르기 칸(select)에 보이는 이름 — 폰에서도 칸 안에 들어가게 짧게('무료'는 비회원도 본다는 뜻) */
 export const TIER_OPTION_LABEL: Readonly<Record<LibraryTier, string>> = {
   free: "무료(누구나)",
-  starter: "스타트팩부터",
-  pass: "가족 패스만",
+  pass: "결제 회원만",
 };
 
+/** 관리실이 보내는 값 — 무료·결제 회원 둘만 받는다 */
 export function isLibraryTier(v: unknown): v is LibraryTier {
   return typeof v === "string" && (LIBRARY_TIERS as readonly string[]).includes(v);
+}
+
+/** DB·공개 경로에서 읽은 값 — 예전 "starter"(스타트팩부터)는 결제 회원. 모르는 값은 null */
+export function readLibraryTier(v: unknown): LibraryTier | null {
+  return v === "starter" ? "pass" : isLibraryTier(v) ? v : null;
 }
 
 export type LibraryKind = "classic" | "folk";
@@ -82,8 +89,8 @@ const TIERS_MAX = 300;
 export const OFFER_PUBLIC_SELECT = "id,library_tiers,library_gate_on,credit_packs,credit_costs,plan_settings,updated_at";
 
 /**
- * 고르기 전 기본 단계 — 종류마다 서가 순서(숨긴 책 빼고)로 앞에서 FREE 권은 무료, STARTER 권까지는 스타트팩, 나머지는 가족 패스.
- * 숨긴 책은 가족 패스(나중에 꺼내도 무료로 새지 않게).
+ * 고르기 전 기본 단계 — 종류마다 서가 순서(숨긴 책 빼고)로 앞에서 FREE 권은 무료, 나머지는 결제 회원(스타트팩·가족 패스).
+ * 숨긴 책은 결제 회원(나중에 꺼내도 무료로 새지 않게).
  */
 export function defaultLibraryTiers(catalog: readonly CatalogBook[]): Record<string, LibraryTier> {
   const out: Record<string, LibraryTier> = {};
@@ -95,8 +102,7 @@ export function defaultLibraryTiers(catalog: readonly CatalogBook[]): Record<str
     }
     const i = seen[b.kind]++;
     const freeN = b.kind === "classic" ? FREE.classics : FREE.folk;
-    const starterN = b.kind === "classic" ? STARTER.classics : STARTER.folk;
-    out[b.id] = i < freeN ? "free" : i < starterN ? "starter" : "pass";
+    out[b.id] = i < freeN ? "free" : "pass";
   }
   return out;
 }
@@ -251,8 +257,8 @@ export function normalizeLibraryTiers(raw: unknown, catalog: readonly CatalogBoo
   const out = defaultLibraryTiers(catalog);
   const src = asObject(raw) ?? {};
   for (const id of Object.keys(out)) {
-    const v = src[id];
-    if (isLibraryTier(v)) out[id] = v;
+    const v = readLibraryTier(src[id]);
+    if (v) out[id] = v;
   }
   return out;
 }
@@ -276,7 +282,7 @@ export function tierOpens(have: LibraryTier, need: LibraryTier): boolean {
   return TIER_RANK[need] <= TIER_RANK[have];
 }
 
-/** 요금제 화면이 그리는 값 — 숨긴 책은 세지 않는다 */
+/** 요금제 화면이 그리는 값 — 숨긴 책은 세지 않는다. 스타트팩·가족 패스는 서가 전부(libraryBooks)라 따로 세지 않는다 */
 export function offerViewOf(s: OfferSettings, catalog: readonly CatalogBook[]): OfferView {
   const shown = catalog.filter((b) => !b.hidden);
   const tierOf = (b: CatalogBook): LibraryTier => s.libraryTiers[b.id] ?? "pass";
@@ -288,7 +294,6 @@ export function offerViewOf(s: OfferSettings, catalog: readonly CatalogBook[]): 
       folk: count("folk", "free"),
       titles: shown.filter((b) => tierOf(b) === "free").map((b) => b.title),
     },
-    starter: { classics: count("classic", "starter"), folk: count("folk", "starter") },
     libraryBooks: shown.length,
     creditPacks: s.creditPacks.map((p) => ({ ...p })),
     creditCosts: { ...s.creditCosts },
@@ -308,12 +313,13 @@ export function libraryAccessOf(s: OfferSettings): LibraryAccess {
   return { gateOn: s.gateOn, tiers: { ...s.libraryTiers } };
 }
 
-/** 공개 경로의 답 → 값. 모양이 틀린 칸은 버린다(그 책은 아래 libraryLock 이 가족 패스로 본다). */
+/** 공개 경로의 답 → 값. 모양이 틀린 칸은 버린다(그 책은 아래 libraryLock 이 결제 회원 책으로 본다). */
 export function asLibraryAccess(json: unknown): LibraryAccess {
   const r = asObject(json) ?? {};
   const tiers: Record<string, LibraryTier> = {};
-  for (const [id, t] of Object.entries(asObject(r.tiers) ?? {})) {
-    if (isLibraryBookId(id) && isLibraryTier(t)) tiers[id] = t;
+  for (const [id, raw] of Object.entries(asObject(r.tiers) ?? {})) {
+    const t = readLibraryTier(raw);
+    if (isLibraryBookId(id) && t) tiers[id] = t;
   }
   return { gateOn: r.gateOn === true, tiers };
 }
@@ -403,7 +409,7 @@ export function parseOfferPatch(body: unknown, catalogIds: ReadonlySet<string>):
       const tiers: Record<string, LibraryTier> = {};
       for (const [id, t] of entries) {
         if (!catalogIds.has(id)) return { ok: false, error: `모르는 동화예요: ${id}` };
-        if (!isLibraryTier(t)) return { ok: false, error: "단계는 무료·스타트팩·가족 패스 가운데서 골라 주세요." };
+        if (!isLibraryTier(t)) return { ok: false, error: "단계는 무료·결제 회원 가운데서 골라 주세요." };
         tiers[id] = t;
       }
       patch.library_tiers = tiers;

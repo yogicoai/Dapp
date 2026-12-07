@@ -22,7 +22,9 @@ import { loadMyLibraryPass } from "@/lib/promo-client";
 import { libraryLock, type LibraryTier } from "@/lib/offer-settings";
 import type { Book } from "@/lib/types";
 
-const TIER_LABEL: Record<LibraryTier, string> = { free: "무료", starter: "스타트팩", pass: "가족 패스" };
+/** 잠긴 책은 늘 결제 회원(스타트팩·가족 패스) 책이다 — 무료 책은 누구에게나 열린다 */
+const TIER_LABEL: Record<LibraryTier, string> = { free: "무료", pass: "스타트팩·가족 패스" };
+const TIER_HOW: Record<LibraryTier, string> = { free: "무료로", pass: "스타트팩이나 가족 패스로" };
 const WAIT_MS = 5000;
 
 type Gate = { state: "checking" } | { state: "open" } | { state: "locked"; need: LibraryTier };
@@ -80,7 +82,7 @@ function GateScreen({ book, need }: { book: Book; need: LibraryTier | null }) {
               &lsquo;{book.title}&rsquo;은 {TIER_LABEL[need]} 동화예요
             </h1>
             <p className="break-keep text-sm font-bold leading-relaxed text-neutral-500">
-              {TIER_LABEL[need]}에서 들을 수 있어요. 무료 동화는 책장에서 바로 들을 수 있어요.
+              {TIER_HOW[need]} 들을 수 있어요. 무료 동화는 책장에서 바로 들을 수 있어요.
             </p>
             <div className="mt-2 flex w-full flex-col gap-2">
               <Link

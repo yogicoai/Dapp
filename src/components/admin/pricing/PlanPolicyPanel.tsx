@@ -238,7 +238,7 @@ function PlanTermsEditor({
         </div>
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#f9fafb] px-4 py-3">
           <p className="break-keep text-[13px] font-medium text-[#6b7684]">
-            함께 듣는 명작·전래: <b className="font-bold text-[#191f28]">{libraryCountText(view.starter.classics, view.starter.folk) || "없음"}</b>
+            함께 듣는 명작·전래: <b className="font-bold text-[#191f28]">전체</b> (가족 패스와 같아요)
           </p>
           <LibraryLink />
         </div>

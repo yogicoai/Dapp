@@ -46,9 +46,12 @@ export function activePlanKey(p: { plan: MemberPlanKey; endsAt: string | null } 
   return p.plan;
 }
 
-/** 요금제 → 책장 단계. 지정 없음(null)·끝난 요금제는 무료(2026-10-20 — 예전엔 베타라 모두 열림이었다). */
+/**
+ * 요금제 → 책장 단계. 지정 없음(null)·끝난 요금제는 무료(2026-10-20 — 예전엔 베타라 모두 열림이었다).
+ * 스타트팩·월간·연간은 세계명작·전래동화 전부(2026-12-07 사장님 — 예전엔 스타트팩만 10권씩이었다).
+ */
 export function tierOfPlan(k: MemberPlanKey | null): LibraryTier {
-  return k === "monthly" || k === "yearly" ? "pass" : k === "starter" ? "starter" : "free";
+  return k === "starter" || k === "monthly" || k === "yearly" ? "pass" : "free";
 }
 
 /**

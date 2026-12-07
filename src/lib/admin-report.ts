@@ -182,14 +182,12 @@ export function buildAdminReport(offer: OfferView, app: AppTokenInfo, source: "d
           [
             "스타트팩 (처음 한 번)",
             won(st.priceWon),
-            `동화 ${st.books}권 · 가족 캐릭터 ${st.familyCharacters}명 · ${voiceTermText(st.voices)} · ${
-              libraryCountText(offer.starter.classics, offer.starter.folk) || "명작·전래 없음"
-            } 듣기`,
+            `동화 ${st.books}권 · 가족 캐릭터 ${st.familyCharacters}명 · ${voiceTermText(st.voices)} · 명작·전래 전체 듣기`,
           ],
           [
             "가족 패스 (월간)",
             `월 ${won(m.priceWon)}`,
-            `매달 ${m.booksPerMonth}권 · 가족 캐릭터 ${m.familyCharacters}명 · ${voiceTermText(m.voices)}${PARENT_VOICE_OPEN ? `(한 달 ${m.voiceRemakesPerMonth}번 다시)` : ""} · 가족 그리기 토큰 매달 ${m.drawTokensPerMonth}개(첫 달 ${m.drawTokensFirstMonth}개) · 명작·전래 ${offer.libraryBooks}권`,
+            `매달 ${m.booksPerMonth}권 · 가족 캐릭터 ${m.familyCharacters}명 · ${voiceTermText(m.voices)}${PARENT_VOICE_OPEN ? `(한 달 ${m.voiceRemakesPerMonth}번 다시)` : ""} · 가족 그리기 토큰 매달 ${m.drawTokensPerMonth}개(첫 달 ${m.drawTokensFirstMonth}개) · 명작·전래 전체`,
           ],
           [
             "가족 패스 (연간)",
@@ -219,7 +217,7 @@ export function buildAdminReport(offer: OfferView, app: AppTokenInfo, source: "d
         rows: [
           ["가족 패스(월간·연간)·스타트팩 값과 구성", "요금제·가격 › 요금제", "요금제 화면 · 시연 결제 · 내 결제 · 회원 요금제의 한도"],
           ["크레딧 묶음(값 → 크레딧) · 쓰는 곳별 크레딧", "요금제·가격 › 크레딧", "요금제 화면의 크레딧 카드 · 시연 결제 · 자주 묻는 질문"],
-          ["회원 종류별로 보여 줄 세계명작·전래동화", "운영 › 공개 동화", "요금제 화면 권수 · 책장('책장에 적용'을 켰을 때)"],
+          ["무료로 열 세계명작·전래동화(스타트팩·가족 패스는 전체)", "운영 › 공개 동화", "요금제 화면 무료 권수 · 책장('책장에 적용'을 켰을 때)"],
           ["회원 한 명 한 명의 요금제(결제 전 베타)", "운영 › 회원 › 회원 화면 › 요금제", "그 회원 책장 · 한도 표시"],
           [
             "앱 안 토큰(동화를 만들 때 깎는 값) · 가입 때 주는 토큰",
@@ -251,7 +249,7 @@ export function buildAdminReport(offer: OfferView, app: AppTokenInfo, source: "d
           `'${pctOff > 0 ? `${pctOff}% 할인` : "할인"}' 스티커 — 연간이 월간 12달보다 싼 만큼 저절로 계산해 붙어요. 싸지 않으면 붙지 않아요.`,
           "'추천' 스티커 — 가족 패스 카드 오른쪽 위에 늘 붙어요(글자는 고정).",
           "가족 패스 값 — 고른 결제 주기의 값(부가세 포함)이에요.",
-          `구성 줄 — 매달 동화 권수 · 가족 캐릭터 · ${VOICE_TERM_LABEL} · 가족 그리기 토큰은 '요금제' 탭에서, 명작·전래 권수는 서가에서 세요.`,
+          `구성 줄 — 매달 동화 권수 · 가족 캐릭터 · ${VOICE_TERM_LABEL} · 가족 그리기 토큰은 '요금제' 탭에서 와요. 명작·전래는 '전체'로 보여요.`,
           "시작 단추 — 결제를 붙이기 전에는 시연 결제로 이어지거나 '결제는 곧 열려요'로 잠겨요.",
         ],
       },
@@ -267,7 +265,7 @@ export function buildAdminReport(offer: OfferView, app: AppTokenInfo, source: "d
         src: "/admin-report/plans-cards.jpg",
         title: "요금제 화면 아래쪽 · 스타트팩 · 무료 · 크레딧 · 자주 묻는 질문",
         legend: [
-          "스타트팩 — 값과 구성은 '요금제' 탭, 명작·전래 권수는 '공개 동화'에서 와요. 결제를 붙이기 전에는 시연 결제로 이어져요(처음 한 번만 살 수 있어요).",
+          "스타트팩 — 값과 구성은 '요금제' 탭에서 와요. 명작·전래는 가족 패스처럼 '전체'로 보여요(처음 한 번만 살 수 있어요).",
           "무료로 듣기 — '공개 동화'에서 무료로 고른 책의 권수와 제목이에요. 무료로 고른 책이 없으면 이 카드는 안 보여요.",
           "크레딧 — '크레딧' 탭의 가격별 묶음과 쓰는 곳별 크레딧이에요. 묶음 한 줄을 누르면 그 묶음으로 결제하기(시연)로 가요.",
           "자주 묻는 질문 — 크레딧 값 · 무료 권수 · 스타트팩 구성이 저절로 들어가요.",

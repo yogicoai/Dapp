@@ -39,11 +39,11 @@ const COLUMNS: Column<Row>[] = [
   },
 ];
 
-/** 가족 패스 한 주기의 구성 한 줄 */
-function passDetail(t: PassPlanTerms, libraryBooks: number): string {
+/** 가족 패스 한 주기의 구성 한 줄 — 명작·전래는 권수 대신 '전체'(고객 화면과 같다) */
+function passDetail(t: PassPlanTerms): string {
   // 부모 목소리를 닫아 둔 동안은 'AI 성우 목소리 N명 추가'(lib/plans voiceTermText) — 다시 만들기 횟수는 부모 목소리에만 붙인다
   const voice = PARENT_VOICE_OPEN ? `${voiceTermText(t.voices)}(한 달 ${t.voiceRemakesPerMonth}번 다시 만들기)` : voiceTermText(t.voices);
-  return `매달 ${t.booksPerMonth}권 · 가족 캐릭터 ${t.familyCharacters}명 · ${voice} · 가족 그리기 토큰 매달 ${t.drawTokensPerMonth}개(첫 달 ${t.drawTokensFirstMonth}개) · 명작·전래 ${libraryBooks}권`;
+  return `매달 ${t.booksPerMonth}권 · 가족 캐릭터 ${t.familyCharacters}명 · ${voice} · 가족 그리기 토큰 매달 ${t.drawTokensPerMonth}개(첫 달 ${t.drawTokensFirstMonth}개) · 명작·전래 전체`;
 }
 
 export function PlanCatalogCard({ offer }: { offer?: OfferAdminResponse | null }) {
@@ -65,9 +65,7 @@ export function PlanCatalogCard({ offer }: { offer?: OfferAdminResponse | null }
       key: "starter",
       name: "스타트팩",
       price: won(starter.priceWon),
-      detail: `동화 ${starter.books}권 · 가족 캐릭터 ${starter.familyCharacters}명 · ${voiceTermText(starter.voices)} · ${
-        libraryCountText(view.starter.classics, view.starter.folk) || "명작·전래 없음"
-      } 듣기`,
+      detail: `동화 ${starter.books}권 · 가족 캐릭터 ${starter.familyCharacters}명 · ${voiceTermText(starter.voices)} · 명작·전래 전체 듣기`,
       tag: "처음 한 번",
       tone: "amber",
     },
@@ -75,13 +73,13 @@ export function PlanCatalogCard({ offer }: { offer?: OfferAdminResponse | null }
       key: "monthly",
       name: plans.monthly.name,
       price: priceLabel(plans.monthly),
-      detail: passDetail(view.plans.monthly, view.libraryBooks),
+      detail: passDetail(view.plans.monthly),
     },
     {
       key: "yearly",
       name: plans.yearly.name,
       price: priceLabel(plans.yearly),
-      detail: `월 환산 ${won(monthlyEquivalent(plans.yearly))} · ${passDetail(view.plans.yearly, view.libraryBooks)}`,
+      detail: `월 환산 ${won(monthlyEquivalent(plans.yearly))} · ${passDetail(view.plans.yearly)}`,
       tag: pct > 0 ? `${pct}% 할인` : undefined,
     },
     {

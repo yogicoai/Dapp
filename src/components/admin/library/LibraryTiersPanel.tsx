@@ -4,10 +4,11 @@
  * 공개 동화 — 회원 종류마다 어떤 세계명작·전래동화를 보여 줄지 책마다 고르는 칸·저장·이력('공개 동화' 메뉴, 운영).
  * 사장님 지시(2026-10-01): "어드민단에서 단계별 공개할 동화 select로 정할수 있는 창", 10-02 "운영 쪽에".
  *
- * 단계는 겹쳐서 열린다: 무료(비회원도) ⊂ 스타트팩 ⊂ 가족 패스. 요금제 화면의 "세계명작 N권 · 전래동화 N권"은 여기서 고른 대로 센다.
- * '책장에 적용'을 켜면 비회원 책장에는 무료 동화만 보이고(사장님 10-02 "비회원일 때는 5권씩만 보여주기"), 요금제를 지정한
- * 회원은 그 요금제의 동화까지만 보인다(끄면 지금처럼 다 보임). 요금제를 지정하지 않은 회원은 결제를 붙이기 전(베타)까지 모두 보인다.
- * 회원 요금제는 '회원' 화면에서 정한다.
+ * 단계는 둘이다: 무료(비회원도) ⊂ 결제 회원(스타트팩·가족 패스). 요금제 화면 무료 카드의 "세계명작 N권 · 전래동화 N권"은
+ * 여기서 무료로 고른 대로 센다. 스타트팩·가족 패스는 서가 전부를 듣는다 — 요금제 화면에는 '전체'로 보인다(2026-12-07 사장님,
+ * 예전엔 '스타트팩부터' 단계가 따로 있어 스타트팩은 10권씩이었다).
+ * '책장에 적용'을 켜면 비회원·요금제 없는 회원 책장에는 무료 동화만 보이고(사장님 10-02 "비회원일 때는 5권씩만 보여주기"),
+ * 스타트팩·가족 패스 회원은 전부 보인다(끄면 누구나 다 보임). 회원 요금제는 '회원' 화면에서 정한다.
  * 바꾸기는 회사 계정만 된다(서버와 DB 가 막는다). 다른 계정은 같은 화면을 보기만 한다.
  */
 import { useMemo, useState } from "react";
@@ -24,7 +25,7 @@ import {
   type OfferAdminResponse,
   type OfferPatch,
 } from "@/lib/offer-settings";
-import { FREE, STARTER, libraryCountText } from "@/lib/plans";
+import { FREE, libraryCountText } from "@/lib/plans";
 import {
   Badge,
   Button,
@@ -44,7 +45,6 @@ const KINDS: readonly LibraryKind[] = ["classic", "folk"];
 /** 고르기 칸 글자색 — 단계마다 다르게(글자도 함께 바뀌므로 색만으로 알리지 않는다) */
 const TIER_INK: Record<LibraryTier, string> = {
   free: "text-[#00976b]",
-  starter: "text-[#c77700]",
   pass: "text-[#1b64da]",
 };
 
@@ -54,8 +54,8 @@ export function LibraryTiersPanel({ query }: { query: AdminQuery<OfferAdminRespo
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <p className="max-w-2xl break-keep text-[13px] font-medium leading-relaxed text-[#6b7684]">
-          책마다 어느 회원부터 보여 줄지 골라요 — 무료(비회원도) · 스타트팩부터 · 가족 패스만. 바꾸면 요금제 화면에는 바로,
-          책장에는 1~5분 안에 반영돼요.
+          책마다 무료로 열지 골라요 — 무료(누구나) · 결제 회원만. 스타트팩·가족 패스(월간·연간) 회원은 모든 동화를 들어요.
+          바꾸면 요금제 화면에는 바로, 책장에는 1~5분 안에 반영돼요.
         </p>
         <a
           href="/plans"
@@ -99,7 +99,7 @@ function LibraryEditor({ data, reload }: { data: OfferAdminResponse; reload: () 
   const editable = data.canEdit && data.schemaReady;
   const [tiers, setTiers] = useState<Record<string, LibraryTier>>(() => ({ ...current.libraryTiers }));
   const [gateOn, setGateOn] = useState(current.gateOn);
-  // 위 카드 셋을 누르면 그 회원 종류에게 보이는 책만 아래에 보인다(사장님 2026-10-02). 다시 누르면 전체.
+  // 위 카드를 누르면 그 회원 종류에게 보이는 책만 아래에 보인다(사장님 2026-10-02). 다시 누르면 전체.
   const [focus, setFocus] = useState<LibraryTier | null>(null);
   const toggleFocus = (t: LibraryTier) => setFocus((f) => (f === t ? null : t));
   /** 지금 보는 회원 종류에게 보이는 책인가 — 고치는 중에 단계를 바꾼 줄은 그 자리에서 사라지지 않게 남긴다 */
@@ -134,7 +134,6 @@ function LibraryEditor({ data, reload }: { data: OfferAdminResponse; reload: () 
 
   const sameAsDefaults = data.catalog.every((b) => tiers[b.id] === data.defaults.libraryTiers[b.id]);
   const freeTotal = view.free.classics + view.free.folk;
-  const starterTotal = view.starter.classics + view.starter.folk;
 
   return (
     <>
@@ -142,7 +141,7 @@ function LibraryEditor({ data, reload }: { data: OfferAdminResponse; reload: () 
 
       {/* 지금 고른 대로 회원 종류마다 몇 권인가 — 요금제 화면에 이 숫자가 그대로 보인다. 누르면 그 책만 아래에. */}
       <div className="flex flex-col gap-2">
-        <div role="group" aria-label="회원 종류로 아래 책 거르기" className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <div role="group" aria-label="회원 종류로 아래 책 거르기" className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <TierFilterCard
             label="비회원 · 무료 회원"
             value={freeTotal}
@@ -151,16 +150,9 @@ function LibraryEditor({ data, reload }: { data: OfferAdminResponse; reload: () 
             onClick={() => toggleFocus("free")}
           />
           <TierFilterCard
-            label="스타트팩 (무료 포함)"
-            value={starterTotal}
-            sub={libraryCountText(view.starter.classics, view.starter.folk) || "–"}
-            active={focus === "starter"}
-            onClick={() => toggleFocus("starter")}
-          />
-          <TierFilterCard
-            label="가족 패스"
+            label="스타트팩 · 가족 패스"
             value={view.libraryBooks}
-            sub="서가의 동화 전부"
+            sub="서가의 동화 전체 — 요금제 화면엔 '전체'로 보여요"
             active={focus === "pass"}
             onClick={() => toggleFocus("pass")}
           />
@@ -172,7 +164,7 @@ function LibraryEditor({ data, reload }: { data: OfferAdminResponse; reload: () 
           >
             <span className="break-keep">
               {FOCUS_LABEL[focus]}에게 보이는 동화{" "}
-              {focus === "free" ? freeTotal : focus === "starter" ? starterTotal : view.libraryBooks}권만 보고 있어요
+              {focus === "free" ? freeTotal : view.libraryBooks}권만 보고 있어요
             </span>
             <Button tone="ghost" size="sm" onClick={() => setFocus(null)}>
               전체 보기
@@ -192,7 +184,7 @@ function LibraryEditor({ data, reload }: { data: OfferAdminResponse; reload: () 
           onChange={setGateOn}
           disabled={!editable}
           label="회원 종류마다 고른 동화만 보여 주기"
-          description="켜면 비회원 책장에는 무료 동화만 보이고, 요금제를 지정한 회원은 그 요금제의 동화까지만 보여요. 요금제를 지정하지 않은 회원은 결제를 붙이기 전까지 모두 보여요."
+          description="켜면 비회원과 요금제가 없는 회원 책장에는 무료 동화만 보이고, 스타트팩·가족 패스 회원은 모든 동화를 봐요. 끄면 누구나 모든 동화를 봐요."
         />
       </Card>
 
@@ -213,7 +205,7 @@ function LibraryEditor({ data, reload }: { data: OfferAdminResponse; reload: () 
       {editable && !sameAsDefaults ? (
         <div className="flex justify-end">
           <Button tone="ghost" size="sm" onClick={() => setTiers({ ...data.defaults.libraryTiers })}>
-            기본값으로 고르기 (서가 앞에서 {FREE.classics}권씩 무료 · {STARTER.classics}권까지 스타트팩)
+            기본값으로 고르기 (서가 앞에서 {FREE.classics}권씩 무료 · 나머지는 결제 회원)
           </Button>
         </div>
       ) : null}
@@ -238,7 +230,7 @@ function LibraryEditor({ data, reload }: { data: OfferAdminResponse; reload: () 
 }
 
 /** 위 카드 — 누르면 아래 책 목록을 그 회원 종류에게 보이는 책만으로 거른다(aria-pressed 로 켜짐을 알린다) */
-const FOCUS_LABEL: Record<LibraryTier, string> = { free: "비회원 · 무료 회원", starter: "스타트팩 회원", pass: "가족 패스 회원" };
+const FOCUS_LABEL: Record<LibraryTier, string> = { free: "비회원 · 무료 회원", pass: "스타트팩 · 가족 패스 회원" };
 
 function TierFilterCard({
   label,

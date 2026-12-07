@@ -82,7 +82,7 @@ export type PassTerms = {
 export type PassSpec = PassTerms & {
   /**
    * 마음껏 듣는 세계명작·전래동화 권수 — 서가에 보이는 책 전부(숨긴 책 빼고 세계명작 21 + 전래동화 19, 2026-10-01).
-   * 요금제 화면은 서버가 책 목록에서 센 값(OfferView.libraryBooks)을 쓴다 — 이 값은 기본값이고 plans.test 가 목록과 맞춰 본다.
+   * 고객 화면에는 권수 대신 '전체'로 적는다(LIBRARY_ALL_TEXT) — 이 값은 관리실 '공개 동화'의 권수 기본값이고 plans.test 가 목록과 맞춰 본다.
    */
   libraryBooks: number;
 };
@@ -112,10 +112,16 @@ export const PASS_YEARLY = {
 export const FREE = { classics: 5, folk: 5 } as const;
 
 /**
- * 스타트팩 — 처음 한 번만 사는 단품(2026-10-01). 명작·전래는 기본 10권씩(관리실 '공개 동화'에서 고른다).
- * 값 4,900원 — 2026-10-02 사장님 확정("이대로").
+ * 스타트팩 — 처음 한 번만 사는 단품(2026-10-01). 값 4,900원 — 2026-10-02 사장님 확정("이대로").
+ * 세계명작·전래동화는 가족 패스처럼 전부 듣는다(2026-12-07 사장님 — 예전엔 10권씩).
  */
-export const STARTER = { priceWon: 4_900, books: 1, voices: 1, familyCharacters: 1, classics: 10, folk: 10 } as const;
+export const STARTER = { priceWon: 4_900, books: 1, voices: 1, familyCharacters: 1 } as const;
+
+/**
+ * 스타트팩·가족 패스(월간·연간)의 듣기 줄 — 권수를 적지 않고 '전체'로(2026-12-07 사장님 "전체로 수정해줘").
+ * 서가에 책을 더하거나 숨겨도 글을 고칠 일이 없다.
+ */
+export const LIBRARY_ALL_TEXT = "세계명작·전래동화 전체 마음껏 듣기";
 
 /*
  * 요금제 값 — 관리실 '요금제·가격 › 요금제'에서 바꾼다(DB app_offer_settings.plan_settings, 2026-10-02 사장님
@@ -127,7 +133,7 @@ const YEARLY_WON = 99_000; // 2026-11-26 199,000 → 99,000(월간 10달 값 규
 
 /** 가족 패스 한 주기(월간·연간)의 값과 구성 */
 export type PassPlanTerms = PassTerms & { priceWon: number };
-/** 스타트팩 값과 구성 — 명작·전래 권수는 '공개 동화'에서 고른다 */
+/** 스타트팩 값과 구성 — 세계명작·전래동화는 전부 듣는다 */
 export type StarterTerms = { priceWon: number; books: number; familyCharacters: number; voices: number };
 export type PlanTerms = { monthly: PassPlanTerms; yearly: PassPlanTerms; starter: StarterTerms };
 
@@ -209,9 +215,7 @@ export const DEFAULT_CREDIT_COSTS: Readonly<Record<CreditUse, number>> = { book:
 export type OfferView = {
   /** 무료로 듣는 책(비회원도) — titles 는 서가 순서 */
   free: { classics: number; folk: number; titles: readonly string[] };
-  /** 스타트팩으로 듣는 책(무료 책 포함) */
-  starter: { classics: number; folk: number };
-  /** 가족 패스로 듣는 책 — 서가에 보이는 세계명작·전래동화 전부 */
+  /** 스타트팩·가족 패스로 듣는 책 — 서가에 보이는 세계명작·전래동화 전부(관리실이 권수를 본다. 고객 화면은 '전체') */
   libraryBooks: number;
   /** 값이 싼 묶음부터 */
   creditPacks: readonly CreditPack[];
@@ -304,21 +308,20 @@ export function productName(id: PlanId): string {
 /** 관리실 값을 못 읽었을 때(또는 고르기 전) 요금제 화면이 그리는 값 */
 export const DEFAULT_OFFER_VIEW: OfferView = {
   free: { classics: FREE.classics, folk: FREE.folk, titles: [] },
-  starter: { classics: STARTER.classics, folk: STARTER.folk },
   libraryBooks: PASS.libraryBooks,
   creditPacks: DEFAULT_CREDIT_PACKS,
   creditCosts: DEFAULT_CREDIT_COSTS,
   plans: DEFAULT_PLAN_TERMS,
 };
 
-/** 가족 패스 구성 줄 — 값은 넘겨받은 구성에서만 온다(숫자를 손으로 적지 않는다). */
-export function passFeatures(p: PassTerms = PASS, libraryBooks: number = PASS.libraryBooks): string[] {
+/** 가족 패스 구성 줄 — 값은 넘겨받은 구성에서만 온다(숫자를 손으로 적지 않는다). 명작·전래는 '전체'. */
+export function passFeatures(p: PassTerms = PASS): string[] {
   return [
     `매달 새 동화책 ${p.booksPerMonth}권`,
     `우리 가족 캐릭터 ${p.familyCharacters}명까지`,
     ...(PARENT_VOICE_OPEN ? [`가족 목소리 ${p.voices}명 (한 달에 ${p.voiceRemakesPerMonth}번 다시 만들기)`] : []),
     `가족 그리기 토큰 매달 ${p.drawTokensPerMonth}개 (첫 달 ${p.drawTokensFirstMonth}개)`,
-    `세계명작·전래동화 ${libraryBooks}권 마음껏 듣기`,
+    LIBRARY_ALL_TEXT,
     "다시 듣기 무제한",
   ];
 }
@@ -328,7 +331,7 @@ export const PASS_FEATURES: readonly string[] = passFeatures(PASS);
 
 /** 결제 주기별 구성 — 요금제 화면이 월간·연간을 바꿀 때(값은 관리실 요금제 값). */
 export function passFeaturesFor(period: "monthly" | "yearly", offer: OfferView = DEFAULT_OFFER_VIEW): string[] {
-  return passFeatures(offer.plans[period], offer.libraryBooks);
+  return passFeatures(offer.plans[period]);
 }
 
 /** "세계명작 5권 · 전래동화 5권" — 0권인 쪽은 뺀다 */
@@ -344,12 +347,11 @@ export function freeFeatures(offer: OfferView = DEFAULT_OFFER_VIEW): string[] {
 }
 
 export function starterFeatures(offer: OfferView = DEFAULT_OFFER_VIEW): string[] {
-  const books = libraryCountText(offer.starter.classics, offer.starter.folk);
   return [
     `우리 아이 동화 ${offer.plans.starter.books}권 만들기`,
     `우리 가족 캐릭터 ${offer.plans.starter.familyCharacters}명`,
     ...(PARENT_VOICE_OPEN ? [`가족 목소리 ${offer.plans.starter.voices}명`] : []),
-    ...(books ? [`${books} 듣기`] : []),
+    LIBRARY_ALL_TEXT,
     "처음 한 번만 살 수 있어요",
   ];
 }
@@ -461,7 +463,6 @@ export function isPlanId(v: unknown): v is PlanId {
 export function planFaq(offer: OfferView = DEFAULT_OFFER_VIEW): { q: string; a: string }[] {
   const cheapest = offer.creditPacks[0];
   const freeBooks = libraryCountText(offer.free.classics, offer.free.folk);
-  const starterBooks = libraryCountText(offer.starter.classics, offer.starter.folk);
   return [
     {
       q: "언제든 해지할 수 있나요?",
@@ -491,7 +492,7 @@ export function planFaq(offer: OfferView = DEFAULT_OFFER_VIEW): { q: string; a: 
       : []),
     {
       q: "스타트팩은 무엇인가요?",
-      a: `처음 한 번만 살 수 있는 ${won(offer.plans.starter.priceWon)} 꾸러미예요. 우리 아이 동화 ${offer.plans.starter.books}권, 가족 캐릭터 ${offer.plans.starter.familyCharacters}명${PARENT_VOICE_OPEN ? `, 가족 목소리 ${offer.plans.starter.voices}명` : ""}이 들어 있어요.${starterBooks ? ` ${starterBooks}도 들을 수 있어요.` : ""} 만든 책은 계속 남아요.`,
+      a: `처음 한 번만 살 수 있는 ${won(offer.plans.starter.priceWon)} 꾸러미예요. 우리 아이 동화 ${offer.plans.starter.books}권, 가족 캐릭터 ${offer.plans.starter.familyCharacters}명${PARENT_VOICE_OPEN ? `, 가족 목소리 ${offer.plans.starter.voices}명` : ""}이 들어 있어요. 세계명작·전래동화도 전부 들을 수 있어요. 만든 책은 계속 남아요.`,
     },
   ];
 }

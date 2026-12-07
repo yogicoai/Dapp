@@ -62,53 +62,50 @@ function realCatalog(): CatalogBook[] {
 const CAT = fakeCatalog();
 const IDS = new Set(CAT.map((b) => b.id));
 
-describe("기본 단계 — 서가 앞에서 5권씩 무료, 10권까지 스타트팩, 나머지 가족 패스", () => {
-  it("숨긴 책은 순서에서 빼고 가족 패스", () => {
+describe("기본 단계 — 서가 앞에서 5권씩 무료, 나머지는 결제 회원(스타트팩·가족 패스, 12-07)", () => {
+  it("숨긴 책은 순서에서 빼고 결제 회원", () => {
     const t = defaultLibraryTiers(CAT);
-    // 세계명작: 1·2·4·5·6 무료(3은 숨김), 7~11 스타트팩, 12 가족 패스
+    // 세계명작: 1·2·4·5·6 무료(3은 숨김), 7부터 결제 회원
     assert.deepEqual(
       ["classic-b1", "classic-b2", "classic-b4", "classic-b5", "classic-b6"].map((id) => t[id]),
       ["free", "free", "free", "free", "free"],
     );
     assert.equal(t["classic-b3"], "pass");
     assert.deepEqual(
-      ["classic-b7", "classic-b8", "classic-b9", "classic-b10", "classic-b11"].map((id) => t[id]),
-      ["starter", "starter", "starter", "starter", "starter"],
+      ["classic-b7", "classic-b8", "classic-b9", "classic-b10", "classic-b11", "classic-b12"].map((id) => t[id]),
+      ["pass", "pass", "pass", "pass", "pass", "pass"],
     );
-    assert.equal(t["classic-b12"], "pass");
     assert.equal(t["folk-b5"], "free");
-    assert.equal(t["folk-b6"], "starter");
+    assert.equal(t["folk-b6"], "pass");
     assert.equal(t["folk-b11"], "pass");
+    assert.ok(!Object.values(t).includes("starter" as never));
   });
 
-  it("진짜 서가로 세면 무료 5+5 · 스타트팩 10+10 · 가족 패스 40권(숨긴 3권 빼고)", () => {
+  it("진짜 서가로 세면 무료 5+5 · 스타트팩·가족 패스 40권(숨긴 3권 빼고)", () => {
     const real = realCatalog();
     const view = offerViewOf(defaultOfferSettings(real), real);
     assert.deepEqual({ ...view.free, titles: view.free.titles.length }, { classics: 5, folk: 5, titles: 10 });
-    assert.deepEqual(view.starter, { classics: 10, folk: 10 });
+    assert.ok(!("starter" in view));
     assert.equal(view.libraryBooks, 40);
     assert.ok(view.free.titles.includes("신데렐라"));
     assert.ok(view.free.titles.includes("흥부와 놀부"));
   });
 });
 
-describe("요금제 화면 값 — 단계는 겹쳐 열린다", () => {
+describe("요금제 화면 값 — 무료 ⊂ 결제 회원", () => {
   it("tierOpens", () => {
     assert.equal(tierOpens("free", "free"), true);
-    assert.equal(tierOpens("free", "starter"), false);
-    assert.equal(tierOpens("starter", "free"), true);
-    assert.equal(tierOpens("pass", "starter"), true);
-    assert.equal(tierOpens("starter", "pass"), false);
+    assert.equal(tierOpens("free", "pass"), false);
+    assert.equal(tierOpens("pass", "free"), true);
+    assert.equal(tierOpens("pass", "pass"), true);
   });
 
-  it("고른 대로 센다 — 스타트팩 권수는 무료 책을 포함, 숨긴 책은 무료여도 세지 않는다", () => {
+  it("고른 대로 센다 — 숨긴 책은 무료여도 세지 않는다", () => {
     const s = defaultOfferSettings(CAT);
     s.libraryTiers["classic-b3"] = "free"; // 숨긴 책
-    s.libraryTiers["classic-b12"] = "starter";
     s.libraryTiers["folk-b1"] = "pass";
     const v = offerViewOf(s, CAT);
     assert.deepEqual([v.free.classics, v.free.folk], [5, 4]);
-    assert.deepEqual([v.starter.classics, v.starter.folk], [11, 9]);
     assert.equal(v.libraryBooks, 22);
     assert.ok(!v.free.titles.includes("명작 3"));
     assert.ok(!v.free.titles.includes("전래 1"));
@@ -130,6 +127,8 @@ describe("DB 값 읽기 — 틀린 값은 기본값으로", () => {
     assert.equal(t["classic-b2"], "free");
     assert.equal(t["folk-b6"], "free");
     assert.ok(!("folk-zzz" in t));
+    // 예전 값 '스타트팩부터'는 결제 회원으로 읽는다(12-07 — 스타트팩도 전부 열림)
+    assert.equal(normalizeLibraryTiers({ "classic-b2": "starter" }, CAT)["classic-b2"], "pass");
     assert.equal(Object.keys(t).length, CAT.length);
   });
 
@@ -173,7 +172,7 @@ describe("바꾸기 검사(parseOfferPatch) — 하나라도 틀리면 아무것
 
   it("맞는 바꾸기는 DB 칸 이름으로, 묶음은 값이 싼 순서로", () => {
     const r = ok({
-      libraryTiers: { "classic-b1": "starter", "folk-b2": "pass" },
+      libraryTiers: { "classic-b1": "free", "folk-b2": "pass" },
       gateOn: true,
       creditPacks: [
         { priceWon: 9900, credits: 105 },
@@ -184,7 +183,7 @@ describe("바꾸기 검사(parseOfferPatch) — 하나라도 틀리면 아무것
     assert.ok(r.ok);
     if (!r.ok) return;
     assert.deepEqual(r.value.patch, {
-      library_tiers: { "classic-b1": "starter", "folk-b2": "pass" },
+      library_tiers: { "classic-b1": "free", "folk-b2": "pass" },
       library_gate_on: true,
       credit_packs: [
         { priceWon: 4900, credits: 50 },
@@ -206,6 +205,8 @@ describe("바꾸기 검사(parseOfferPatch) — 하나라도 틀리면 아무것
   it("단계 — 모르는 책 · 틀린 단계 · 빈 목록", () => {
     assert.match(err({ libraryTiers: { "classic-nope": "free" } }), /모르는 동화/);
     assert.match(err({ libraryTiers: { "classic-b1": "gold" } }), /가운데서 골라/);
+    // '스타트팩부터' 단계는 없어졌다(12-07) — 관리실은 무료·결제 회원 둘만 보낸다
+    assert.match(err({ libraryTiers: { "classic-b1": "starter" } }), /무료·결제 회원 가운데서 골라/);
     assert.match(err({ libraryTiers: {} }), /모양이 아니에요/);
     assert.match(err({ gateOn: "yes" }), /켜기·끄기/);
   });
@@ -252,8 +253,15 @@ describe("책장 자물쇠", () => {
     const viewer = viewerTierOf(false, null);
     assert.equal(viewer, "free");
     assert.equal(libraryLock(on, "classic-b1", viewer), null);
-    assert.equal(libraryLock(on, "classic-b7", viewer), "starter");
+    assert.equal(libraryLock(on, "classic-b7", viewer), "pass");
     assert.equal(libraryLock(on, "classic-b12", viewer), "pass");
+  });
+
+  it("스타트팩·월간·연간 회원은 명작·전래가 전부 열린다(12-07 사장님)", () => {
+    for (const plan of ["starter", "monthly", "yearly"] as const) {
+      const viewer = viewerTierOf(true, plan);
+      for (const b of CAT) assert.equal(libraryLock(on, b.id, viewer), null, `${plan} ${b.id}`);
+    }
   });
 
   it("요금제 지정이 없는 회원은 무료 회원과 같다(10-20) · 관리자는 전부 · 내가 만든 책은 잠그지 않는다 · 모르는 책은 가족 패스", () => {
@@ -263,12 +271,12 @@ describe("책장 자물쇠", () => {
     assert.equal(libraryLock(on, "classic-b12", viewerTierOf(true, null, true)), null);
     assert.equal(libraryLock(on, "my-123", "free"), null);
     assert.equal(libraryLock(on, "classic-new", "free"), "pass");
-    assert.equal(libraryLock(on, "classic-new", "starter"), "pass");
+    assert.equal(libraryLock(on, "classic-new", "pass"), null);
   });
 
-  it("공개 경로의 답 읽기 — 틀린 칸은 버린다", () => {
-    const a = asLibraryAccess({ gateOn: true, tiers: { "classic-b1": "free", "my-1": "free", "folk-b2": "gold" } });
-    assert.deepEqual(a, { gateOn: true, tiers: { "classic-b1": "free" } });
+  it("공개 경로의 답 읽기 — 틀린 칸은 버린다, 예전 값 starter 는 결제 회원", () => {
+    const a = asLibraryAccess({ gateOn: true, tiers: { "classic-b1": "free", "my-1": "free", "folk-b2": "gold", "folk-b3": "starter" } });
+    assert.deepEqual(a, { gateOn: true, tiers: { "classic-b1": "free", "folk-b3": "pass" } });
     assert.deepEqual(asLibraryAccess(null), OPEN_LIBRARY);
     assert.deepEqual(asLibraryAccess({ gateOn: "true" }), OPEN_LIBRARY);
   });
@@ -286,8 +294,9 @@ describe("이력 글", () => {
   it("단계 — 바뀐 책만, 여덟 줄이 넘으면 줄인다, 첫 저장은 기본값에서", () => {
     const before = defaultLibraryTiers(CAT);
     const after = { ...before, "classic-b1": "pass", "folk-b6": "free" };
-    assert.deepEqual(describeOfferChange("library_tiers", before, after, CAT), ["명작 1: 무료 → 가족 패스", "전래 6: 스타트팩 → 무료"]);
-    assert.deepEqual(describeOfferChange("library_tiers", {}, after, CAT), ["명작 1: 무료 → 가족 패스", "전래 6: 스타트팩 → 무료"]);
+    const want = ["명작 1: 무료 → 스타트팩·가족 패스", "전래 6: 스타트팩·가족 패스 → 무료"];
+    assert.deepEqual(describeOfferChange("library_tiers", before, after, CAT), want);
+    assert.deepEqual(describeOfferChange("library_tiers", {}, after, CAT), want);
     const allPass = Object.fromEntries(CAT.map((b) => [b.id, "pass"]));
     const lines = describeOfferChange("library_tiers", before, allPass, CAT);
     assert.equal(lines.length, 9);

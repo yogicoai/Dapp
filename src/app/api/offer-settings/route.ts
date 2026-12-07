@@ -4,7 +4,8 @@ import { readOfferSettings } from "@/lib/offer-settings-server";
 
 /**
  * GET /api/offer-settings — 책장이 자물쇠를 붙일지 정하는 공개 값(로그인 없음).
- * { gateOn, tiers: { 책 id: "free" | "starter" | "pass" }, family: { characters, characterCredits } } — 누가 언제 고쳤는지는 담지 않는다.
+ * { gateOn, tiers: { 책 id: "free" | "pass" }, family: { characters, characterCredits } } — 누가 언제 고쳤는지는 담지 않는다.
+ * pass = 결제 회원(스타트팩·가족 패스). DB 에 남은 예전 "starter" 는 pass 로 내보낸다(lib/offer-settings readLibraryTier).
  * family 는 홈 가족 액자 안내 한 줄(가족 패스에 든 캐릭터 수 · 더 그릴 때 크레딧) — 요금제 화면(/plans)에도 보이는 공개 값이다.
  *
  * 캐시: 1분 동안은 CDN·브라우저가 같은 답을 쓴다(관리실에서 바꾸면 1~5분 안에 책장에 보인다).

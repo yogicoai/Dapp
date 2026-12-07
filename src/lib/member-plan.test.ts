@@ -28,10 +28,10 @@ const NOW = Date.parse("2026-10-02T05:00:00Z"); // 한국 14:00
 const ID = "0b8f1c2e-1111-4222-8333-444455556666";
 
 describe("요금제 → 책장 단계", () => {
-  it("지정 없음은 무료 회원과 같다(10-20 — 예전엔 모두 열림), 무료·스타트팩·가족 패스", () => {
+  it("지정 없음은 무료 회원과 같다(10-20 — 예전엔 모두 열림), 스타트팩·월간·연간은 명작·전래 전부(12-07)", () => {
     assert.equal(tierOfPlan(null), "free");
     assert.equal(tierOfPlan("free"), "free");
-    assert.equal(tierOfPlan("starter"), "starter");
+    assert.equal(tierOfPlan("starter"), "pass");
     assert.equal(tierOfPlan("monthly"), "pass");
     assert.equal(tierOfPlan("yearly"), "pass");
   });
@@ -39,7 +39,7 @@ describe("요금제 → 책장 단계", () => {
     assert.equal(viewerTierOf(false, null), "free");
     assert.equal(viewerTierOf(false, "yearly"), "free");
     assert.equal(viewerTierOf(true, null), "free");
-    assert.equal(viewerTierOf(true, "starter"), "starter");
+    assert.equal(viewerTierOf(true, "starter"), "pass");
     assert.equal(viewerTierOf(true, "monthly"), "pass");
     assert.equal(viewerTierOf(true, null, true), "pass");
     assert.equal(viewerTierOf(true, "free", true), "pass");

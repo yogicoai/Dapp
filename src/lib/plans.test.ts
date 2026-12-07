@@ -33,6 +33,7 @@ import {
   creditsText,
   freeFeatures,
   libraryCountText,
+  LIBRARY_ALL_TEXT,
   passFeaturesFor,
   planFaq,
   starterFeatures,
@@ -82,8 +83,8 @@ describe("요금제 값 — 권고안 4장 구조 + 사장님 최종안(2026-10-
     assert.equal(FAMILY_CHARACTERS_IN_YEARLY, 6);
   });
 
-  it("스타트팩 — 동화 1권 · 캐릭터 1명 · 목소리 1명 · 명작·전래 10권씩, 무료 — 5권씩", () => {
-    assert.deepEqual({ ...STARTER }, { priceWon: 4_900, books: 1, voices: 1, familyCharacters: 1, classics: 10, folk: 10 });
+  it("스타트팩 — 동화 1권 · 캐릭터 1명 · 목소리 1명(명작·전래는 전체), 무료 — 5권씩", () => {
+    assert.deepEqual({ ...STARTER }, { priceWon: 4_900, books: 1, voices: 1, familyCharacters: 1 });
     assert.deepEqual({ ...FREE }, { classics: 5, folk: 5 });
   });
 
@@ -219,27 +220,30 @@ describe("구성 줄", () => {
       "우리 가족 캐릭터 4명까지",
       ...(PARENT_VOICE_OPEN ? ["가족 목소리 1명 (한 달에 1번 다시 만들기)"] : []),
       "가족 그리기 토큰 매달 5개 (첫 달 10개)",
-      "세계명작·전래동화 40권 마음껏 듣기",
+      "세계명작·전래동화 전체 마음껏 듣기",
       "다시 듣기 무제한",
     ]);
     assert.ok(!PASS_FEATURES.some((f) => f.includes("아이 프로필")));
   });
 
-  it("연간은 캐릭터 6명 · 목소리 2명, 마음껏 듣는 권수는 관리실 값(offer)을 따른다", () => {
+  it("연간은 캐릭터 6명 · 목소리 2명, 명작·전래는 권수 대신 '전체'(12-07 — 서가 권수가 바뀌어도 글은 그대로)", () => {
     const yearly = passFeaturesFor("yearly");
     assert.ok(yearly.includes("우리 가족 캐릭터 6명까지"));
     assert.equal(yearly.includes("가족 목소리 2명 (한 달에 1번 다시 만들기)"), PARENT_VOICE_OPEN);
     assert.deepEqual(passFeaturesFor("monthly"), [...PASS_FEATURES]);
-    assert.ok(passFeaturesFor("monthly", { ...DEFAULT_OFFER_VIEW, libraryBooks: 41 }).includes("세계명작·전래동화 41권 마음껏 듣기"));
+    const more = passFeaturesFor("monthly", { ...DEFAULT_OFFER_VIEW, libraryBooks: 41 });
+    assert.ok(more.includes(LIBRARY_ALL_TEXT));
+    assert.ok(!more.some((f) => /\d+권 마음껏/.test(f)));
+    assert.ok(passFeaturesFor("yearly").includes(LIBRARY_ALL_TEXT));
   });
 
-  it("무료 · 스타트팩 구성 — 권수는 offer 에서, 0권인 쪽은 빼고, 무료가 없으면 빈 목록", () => {
+  it("무료 구성 — 권수는 offer 에서, 0권인 쪽은 빼고, 무료가 없으면 빈 목록 · 스타트팩은 명작·전래 전체", () => {
     assert.deepEqual(freeFeatures(), ["세계명작 5권 · 전래동화 5권 듣기", "가입하지 않아도 들을 수 있어요"]);
     assert.deepEqual(starterFeatures(), [
       "우리 아이 동화 1권 만들기",
       "우리 가족 캐릭터 1명",
       ...(PARENT_VOICE_OPEN ? ["가족 목소리 1명"] : []),
-      "세계명작 10권 · 전래동화 10권 듣기",
+      "세계명작·전래동화 전체 마음껏 듣기",
       "처음 한 번만 살 수 있어요",
     ]);
     const onlyFolk = { ...DEFAULT_OFFER_VIEW, free: { classics: 0, folk: 3, titles: [] } };
@@ -325,6 +329,8 @@ describe("요금제 값(관리실) — 화면은 넘겨받은 값으로 그린�
     assert.ok(starterFeatures(offer).includes("우리 아이 동화 2권 만들기"));
     const starterQ = planFaq(offer).find((f) => f.q === "스타트팩은 무엇인가요?");
     assert.ok(starterQ?.a.startsWith("처음 한 번만 살 수 있는 3,900원 꾸러미예요. 우리 아이 동화 2권"), starterQ?.a);
+    assert.ok(starterQ?.a.includes("세계명작·전래동화도 전부 들을 수 있어요"), starterQ?.a);
+    assert.ok(!starterQ?.a.includes("10권"), starterQ?.a);
   });
 });
 
