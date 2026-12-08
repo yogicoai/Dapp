@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTheme } from "@/components/ThemeProvider";
 import {
   enterGuest,
@@ -14,6 +14,7 @@ import {
 import { safeAdminNext } from "@/lib/admin-console";
 import { APP_NAME, APP_TAGLINE } from "@/lib/brand";
 import { pendingPromoPath } from "@/lib/promo-client";
+import { NO_TAPS, nextTap, opensSecretDoor } from "@/lib/review-login";
 import { RETENTION_DAYS } from "@/lib/retention";
 import { usePricing } from "@/lib/use-pricing";
 
@@ -22,6 +23,8 @@ import { usePricing } from "@/lib/use-pricing";
  * 구글로 처음 들어오면 그대로 가입된다(가입 트리거가 회원 줄과 가입 토큰을 만든다).
  * 아이디·비밀번호 로그인은 손님 화면에서 뺐다(사장님 2026-11-13 "고객이 저게 뭐야 할 것 같아서") — 관리자(아이디 계정)는
  * 관리실(/admin) 문 앞에서 로그인한다(components/admin/shell/NotAllowed). 구글 로그인이 꺼진 환경에서만 이 화면에 아이디 칸을 연다.
+ * 숨은 문(2026-12-08, lib/review-login): 맨 위 캐릭터 그림을 빠르게 5번 누르면 아이디 칸이 열린다 — 구글 플레이 심사자가
+ * 구글 본인 확인 없이 심사용 아이디로 들어오는 길(플레이 콘솔 '로그인 세부정보'에 적는다). 손님 눈에는 그대로 구글만 보인다.
  * 새 아이디 가입은 받지 않는다(auth.signUp 은 남겨 둠).
  * 성공하면 서재(/)로 보낸다.
  * 관리자 페이지 문 앞에서 온 로그인(?next=/admin…)이면 로그인 뒤 그 주소로 돌려보낸다 — 열려던 기록을 다시 찾지 않게.
@@ -41,8 +44,22 @@ export default function LoginPage() {
   const { theme } = useTheme();
   const { accent, accentDark } = theme.colors;
 
-  // 아이디 로그인 칸 — 구글 로그인이 꺼진 환경에서만(관리자는 /admin 문 앞에서 로그인한다).
-  const idOpen = !isGoogleLoginEnabled();
+  // 아이디 로그인 칸 — 구글 로그인이 꺼진 환경, 또는 숨은 문(캐릭터 그림 5번)을 연 때만.
+  const [secretOpen, setSecretOpen] = useState(false);
+  const taps = useRef(NO_TAPS);
+  const idOpen = !isGoogleLoginEnabled() || secretOpen;
+  function tapMascot() {
+    if (secretOpen) return;
+    taps.current = nextTap(taps.current, Date.now());
+    if (opensSecretDoor(taps.current)) setSecretOpen(true);
+  }
+  // 숨은 문이 열리면 아이디 칸으로 바로 — 폰에서는 자판이 올라온다
+  useEffect(() => {
+    if (!secretOpen) return;
+    const input = document.getElementById("login-id");
+    input?.scrollIntoView({ block: "center" });
+    input?.focus();
+  }, [secretOpen]);
   const [id, setId] = useState("");
   const [pw, setPw] = useState("");
   const [error, setError] = useState("");
@@ -108,10 +125,13 @@ export default function LoginPage() {
 
       <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col justify-center px-4 py-10 sm:px-6">
         <div className="flex flex-col items-center gap-3">
+          {/* 빠르게 5번 누르면 숨은 아이디 칸이 열린다(심사용 — 위 tapMascot) */}
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={theme.mascot}
             alt=""
+            onClick={tapMascot}
+            data-secret-door=""
             className="h-20 w-20 rounded-full border-4 border-white object-cover shadow"
           />
           <h1
@@ -166,7 +186,7 @@ export default function LoginPage() {
             </p>
           )}
 
-          {/* 아이디 로그인 — 구글 로그인이 꺼진 환경에서만(손님 화면엔 구글만). 새 아이디 가입은 받지 않는다 */}
+          {/* 아이디 로그인 — 구글 로그인이 꺼진 환경이나 숨은 문을 연 때만(손님 화면엔 구글만). 새 아이디 가입은 받지 않는다 */}
           {idOpen && (
             <form onSubmit={submit} className="mt-5 flex flex-col gap-3 border-t border-neutral-200 pt-4">
               <p className="text-center text-xs font-bold text-neutral-400">기존 아이디로 로그인</p>
