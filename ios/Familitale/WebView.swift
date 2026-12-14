@@ -3,24 +3,26 @@ import WebKit
 import AuthenticationServices
 
 /// WKWebView를 SwiftUI에서 쓰기 위한 래퍼.
-/// - 앞으로/뒤로 스와이프 동작 허용
-/// - 서비스 도메인 밖 링크(http/https, mailto, tel 등)는 시스템(Safari·메일 등)으로 열기
-/// - 웹 ↔ 앱 다리(docs/ios-bridge.md): `familitale` 메시지 받기, `familitale-native` 이벤트로 알림
-///   - 구글 로그인: ASWebAuthenticationSession
-///   - 애플 로그인: Sign in with Apple (ASAuthorizationController)
+/// - 앞으로/뒤로 스와이프, 인라인 영상 재생
+/// - 링크: 우리 사이트는 앱 안에서, 바깥(메인 프레임·새 창)·mailto·tel 은 시스템으로
+/// - 웹 ↔ 앱 다리(docs/ios-bridge.md): `familitale` 메시지, `familitale-native` 이벤트
+///   - 구글 로그인(ASWebAuthenticationSession), 애플 로그인(Sign in with Apple), 애플 결제(StoreKit 2)
+/// - 첫 화면 로딩 실패(인터넷 끊김)는 model.loadFailed 로 알려 오프라인 화면을 띄운다
 struct WebView: UIViewRepresentable {
-    let url: URL
+    @ObservedObject var model: WebViewModel
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeUIView(context: Context) -> WKWebView {
+        context.coordinator.model = model
+
         // 페이지를 열기 전에 `familitale` 메시지 받는 곳을 등록한다.
         let contentController = WKUserContentController()
         contentController.add(context.coordinator, name: WebBridge.handlerName)
 
         let config = WKWebViewConfiguration()
         config.allowsInlineMediaPlayback = true
-        // 낭독 오디오가 사용자 추가 터치 없이 재생될 수 있게 함
+        // 낭독 오디오·영상이 사용자 추가 터치 없이 재생될 수 있게 함
         config.mediaTypesRequiringUserActionForPlayback = []
         config.userContentController = contentController
 
@@ -31,8 +33,12 @@ struct WebView: UIViewRepresentable {
         webView.isOpaque = false
         webView.backgroundColor = .systemBackground
         webView.scrollView.backgroundColor = .systemBackground
+
         context.coordinator.webView = webView
-        webView.load(URLRequest(url: url))
+        model.webView = webView
+        context.coordinator.store.startOnce()   // 거래 듣기(앱 시작 때 한 번)
+
+        webView.load(URLRequest(url: model.url))
         return webView
     }
 
@@ -49,10 +55,16 @@ struct WebView: UIViewRepresentable {
                              ASAuthorizationControllerDelegate,
                              ASAuthorizationControllerPresentationContextProviding {
         weak var webView: WKWebView?
+        weak var model: WebViewModel?
         private var authSession: ASWebAuthenticationSession?
         private var appleAuthController: ASAuthorizationController?
 
-        // MARK: - 네비게이션 (바깥 링크는 외부 앱으로)
+        lazy var store = StoreBridge(
+            notify: { [weak self] detail in self?.notifyWeb(detail) },
+            sceneProvider: { [weak self] in self?.webView?.window?.windowScene }
+        )
+
+        // MARK: - 네비게이션 / 링크
 
         func webView(
             _ webView: WKWebView,
@@ -63,14 +75,20 @@ struct WebView: UIViewRepresentable {
                 decisionHandler(.allow)
                 return
             }
+            // 우리 사이트는 앱 안에서
             if let host = target.host, WebBridge.isInternalHost(host) {
                 decisionHandler(.allow)
                 return
             }
-            // 서비스 도메인 밖으로 나가는 링크는 시스템에 맡긴다.
-            // (canOpenURL 검사 없이 바로 open — mailto 등이 막히지 않게)
-            UIApplication.shared.open(target)
-            decisionHandler(.cancel)
+            // 우리 사이트 밖(또는 mailto·tel 처럼 host 없는 링크):
+            // 메인 프레임 이동·새 창은 시스템(사파리·메일 등)으로, 하위 프레임(iframe)은 그대로 둔다.
+            let isMainOrNewWindow = navigationAction.targetFrame?.isMainFrame ?? true
+            if isMainOrNewWindow {
+                UIApplication.shared.open(target)
+                decisionHandler(.cancel)
+            } else {
+                decisionHandler(.allow)
+            }
         }
 
         func webView(
@@ -79,10 +97,51 @@ struct WebView: UIViewRepresentable {
             for navigationAction: WKNavigationAction,
             windowFeatures: WKWindowFeatures
         ) -> WKWebView? {
+            // target="_blank" — 우리 사이트면 지금 화면에서 이어 연다.
+            // (바깥 주소는 위 decidePolicyFor 가 이미 사파리로 보냄)
             if navigationAction.targetFrame == nil {
                 webView.load(navigationAction.request)
             }
             return nil
+        }
+
+        // MARK: - 첫 화면 로딩 실패 → 오프라인 화면
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            model?.loadFailed = false
+        }
+
+        func webView(_ webView: WKWebView,
+                     didFailProvisionalNavigation navigation: WKNavigation!,
+                     withError error: Error) {
+            markLoadFailed(error)
+        }
+
+        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+            markLoadFailed(error)
+        }
+
+        private func markLoadFailed(_ error: Error) {
+            // 사용자가 취소했거나 다른 곳으로 넘어가는 중이면 오류로 보지 않음
+            if (error as NSError).code == NSURLErrorCancelled { return }
+            model?.loadFailed = true
+        }
+
+        // MARK: - 카메라·마이크 (getUserMedia)
+
+        func webView(
+            _ webView: WKWebView,
+            requestMediaCapturePermissionFor origin: WKSecurityOrigin,
+            initiatedByFrame frame: WKFrameInfo,
+            type: WKMediaCaptureType,
+            decisionHandler: @escaping (WKPermissionDecision) -> Void
+        ) {
+            // 우리 사이트 메인 프레임의 마이크만 허용(부모 목소리 녹음용).
+            if frame.isMainFrame, WebBridge.isInternalHost(origin.host), type == .microphone {
+                decisionHandler(.grant)
+            } else {
+                decisionHandler(.deny)
+            }
         }
 
         // MARK: - 웹 → 앱 메시지 (`familitale`)
@@ -105,8 +164,26 @@ struct WebView: UIViewRepresentable {
                 handleGoogleLogin(body)
             case "appleLogin":
                 handleAppleLogin(body)
+            case "products":
+                let ids = (body["productIds"] as? [String]) ?? []
+                Task { await store.products(ids: ids) }
+            case "purchase":
+                if let productId = body["productId"] as? String,
+                   let token = body["appAccountToken"] as? String {
+                    Task { await store.purchase(productId: productId, appAccountToken: token) }
+                } else {
+                    notifyWeb(["type": "purchase", "error": "bad request"])
+                }
+            case "restore":
+                if let token = body["appAccountToken"] as? String {
+                    Task { await store.restore(appAccountToken: token) }
+                } else {
+                    notifyWeb(["type": "restore", "error": "no appAccountToken"])
+                }
+            case "manageSubscriptions":
+                Task { await store.manageSubscriptions() }
             default:
-                break   // 아직 정하지 않은 종류(purchase 등)는 무시
+                break
             }
         }
 
@@ -140,9 +217,7 @@ struct WebView: UIViewRepresentable {
             }
 
             session.presentationContextProvider = self
-            // 사파리의 구글 로그인을 이어 써서 다시 안 쳐도 되게.
             session.prefersEphemeralWebBrowserSession = false
-            // 세션이 끝날 때까지 잡아 둔다(지역 변수면 바로 사라진다).
             self.authSession = session
             session.start()
         }
@@ -150,7 +225,6 @@ struct WebView: UIViewRepresentable {
         // MARK: - 애플 로그인 (Sign in with Apple)
 
         private func handleAppleLogin(_ body: [String: Any]) {
-            // nonce 는 소문자 16진수 64자여야 한다(웹이 보낸 SHA-256 16진수).
             guard let nonce = body["nonce"] as? String, WebBridge.isValidNonce(nonce) else {
                 notifyWeb(["type": "appleLogin", "error": "invalid nonce"])
                 return
@@ -158,39 +232,32 @@ struct WebView: UIViewRepresentable {
 
             let request = ASAuthorizationAppleIDProvider().createRequest()
             request.requestedScopes = [.fullName, .email]
-            // 받은 값 그대로 — 앱에서 다시 해시하지 않는다.
-            request.nonce = nonce
+            request.nonce = nonce   // 받은 값 그대로 — 다시 해시하지 않는다.
 
             let controller = ASAuthorizationController(authorizationRequests: [request])
             controller.delegate = self
             controller.presentationContextProvider = self
-            // 끝날 때까지 잡아 둔다.
             self.appleAuthController = controller
             controller.performRequests()
         }
-
-        // MARK: - ASAuthorizationControllerDelegate
 
         func authorizationController(
             controller: ASAuthorizationController,
             didCompleteWithAuthorization authorization: ASAuthorization
         ) {
             self.appleAuthController = nil
-
             guard let credential = authorization.credential as? ASAuthorizationAppleIDCredential,
                   let tokenData = credential.identityToken,
                   let idToken = String(data: tokenData, encoding: .utf8) else {
                 notifyWeb(["type": "appleLogin", "error": "no identity token"])
                 return
             }
-
             // 토큰·코드는 로그에 찍지 않는다.
             var detail: [String: Any] = ["type": "appleLogin", "idToken": idToken]
             if let codeData = credential.authorizationCode,
                let code = String(data: codeData, encoding: .utf8) {
                 detail["authorizationCode"] = code
             }
-            // 이름은 애플이 처음 한 번만 준다 — 있으면 담고 없으면 뺀다.
             if let given = credential.fullName?.givenName, !given.isEmpty {
                 detail["givenName"] = given
             }

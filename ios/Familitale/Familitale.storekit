@@ -1,0 +1,127 @@
+{
+  "identifier" : "A1B2C3D4-0000-0000-0000-00000000F001",
+  "nonRenewingSubscriptions" : [],
+  "products" : [
+    {
+      "displayPrice" : "4900",
+      "familyShareable" : false,
+      "internalID" : "1000000001",
+      "localizations" : [
+        {
+          "description" : "세계명작·전래동화 전체 듣기 시작팩",
+          "displayName" : "스타트팩",
+          "locale" : "ko_KR"
+        }
+      ],
+      "productID" : "starter_pack",
+      "referenceName" : "스타트팩",
+      "type" : "NonConsumable"
+    },
+    {
+      "displayPrice" : "4900",
+      "familyShareable" : false,
+      "internalID" : "1000000002",
+      "localizations" : [
+        {
+          "description" : "크레딧 묶음 1",
+          "displayName" : "크레딧 팩 1",
+          "locale" : "ko_KR"
+        }
+      ],
+      "productID" : "credit_pack_1",
+      "referenceName" : "크레딧 팩 1",
+      "type" : "Consumable"
+    },
+    {
+      "displayPrice" : "9900",
+      "familyShareable" : false,
+      "internalID" : "1000000003",
+      "localizations" : [
+        {
+          "description" : "크레딧 묶음 2",
+          "displayName" : "크레딧 팩 2",
+          "locale" : "ko_KR"
+        }
+      ],
+      "productID" : "credit_pack_2",
+      "referenceName" : "크레딧 팩 2",
+      "type" : "Consumable"
+    },
+    {
+      "displayPrice" : "19900",
+      "familyShareable" : false,
+      "internalID" : "1000000004",
+      "localizations" : [
+        {
+          "description" : "크레딧 묶음 3",
+          "displayName" : "크레딧 팩 3",
+          "locale" : "ko_KR"
+        }
+      ],
+      "productID" : "credit_pack_3",
+      "referenceName" : "크레딧 팩 3",
+      "type" : "Consumable"
+    }
+  ],
+  "settings" : {
+    "_locale" : "ko_KR",
+    "_storefront" : "KOR"
+  },
+  "subscriptionGroups" : [
+    {
+      "id" : "21000001",
+      "localizations" : [],
+      "name" : "가족 패스",
+      "subscriptions" : [
+        {
+          "adHocOffers" : [],
+          "codeOffers" : [],
+          "displayPrice" : "9900",
+          "familyShareable" : false,
+          "groupNumber" : 1,
+          "internalID" : "1000000010",
+          "introductoryOffer" : null,
+          "localizations" : [
+            {
+              "description" : "세계명작·전래동화 전체 듣기 (월간)",
+              "displayName" : "가족 패스 (월간)",
+              "locale" : "ko_KR"
+            }
+          ],
+          "productID" : "family_pass",
+          "recurringSubscriptionPeriod" : "P1M",
+          "referenceName" : "가족 패스 월간",
+          "subscriptionGroupID" : "21000001",
+          "type" : "RecurringSubscription",
+          "winbackOffers" : []
+        },
+        {
+          "adHocOffers" : [],
+          "codeOffers" : [],
+          "displayPrice" : "99000",
+          "familyShareable" : false,
+          "groupNumber" : 1,
+          "internalID" : "1000000011",
+          "introductoryOffer" : null,
+          "localizations" : [
+            {
+              "description" : "세계명작·전래동화 전체 듣기 (연간)",
+              "displayName" : "가족 패스 (연간)",
+              "locale" : "ko_KR"
+            }
+          ],
+          "productID" : "family_pass_yearly",
+          "recurringSubscriptionPeriod" : "P1Y",
+          "referenceName" : "가족 패스 연간",
+          "subscriptionGroupID" : "21000001",
+          "type" : "RecurringSubscription",
+          "winbackOffers" : []
+        }
+      ]
+    }
+  ],
+  "version" : {
+    "major" : 3,
+    "minor" : 0
+  }
+}
