@@ -74,15 +74,47 @@ Supabase → Authentication → URL Configuration → **Redirect URLs** → Add 
 2. 구글 계정으로 로그인 → 창이 닫히고 앱이 서재로 갑니다.
 3. 다시 로그인 화면에서 창을 열었다가 닫기 → 단추를 다시 누를 수 있어야 합니다.
 
-## 2. 애플 로그인 (`appleLogin`) — 초안, 웹 쪽 아직 안 만듦
+## 2. 애플 로그인 (`appleLogin`) — 확정 (2026-12-14)
 
-- 웹 → 앱: `{ type: "appleLogin", nonce: "<무작위 값의 SHA-256 16진수>" }`
-- 앱: ASAuthorizationAppleIDProvider (요청 범위 이름·이메일, 위 nonce 그대로)
-- 앱 → 웹: `{ type: "appleLogin", idToken: "<identityToken 문자열>", givenName?, familyName? }` · 닫음 `{ type: "appleLogin", cancelled: true }` · 실패 `{ type: "appleLogin", error }`
-- 웹: `supabase.auth.signInWithIdToken({ provider: "apple", token: idToken, nonce: <원래 무작위 값> })`
-- 사장님: Supabase → Authentication → Providers → Apple 켜기, Client IDs 에 `kr.yogico.voicestory`
+왜: 구글 로그인이 있는 앱은 애플 로그인도 함께 있어야 합니다(App Store 심사 지침 4.8). 아이폰 앱에서만 단추가 보입니다(웹·안드로이드는 그대로).
 
-정해지면 이 절을 고칩니다.
+순서:
+
+1. 로그인 화면의 "Apple로 계속하기"를 누르면 웹이 무작위 값(nonce)을 만들어 그 **SHA-256 16진수(소문자 64자)** 를 앱에 넘깁니다. 원래 무작위 값은 웹이 들고 있습니다.
+   ```js
+   window.webkit.messageHandlers.familitale.postMessage({ type: "appleLogin", nonce: "<SHA-256 16진수>" })
+   ```
+2. 앱이 애플 로그인 창을 띄웁니다.
+   - `ASAuthorizationAppleIDProvider().createRequest()`
+   - `requestedScopes = [.fullName, .email]`
+   - `request.nonce = <받은 값 그대로>` — **앱에서 다시 해시하지 않습니다.** (애플이 이 값을 토큰의 nonce 칸에 그대로 넣고, Supabase 가 웹이 보낸 원래 값의 해시와 맞춰 봅니다.)
+   - `ASAuthorizationControllerPresentationContextProviding` 으로 앱 창을 넘깁니다.
+3. 앱이 결과를 웹에 알립니다(이벤트·JSON 방식은 1절과 같음).
+
+   | 경우 | detail |
+   |---|---|
+   | 성공 | `{ "type": "appleLogin", "idToken": "<identityToken 을 UTF-8 문자열로>", "authorizationCode": "<authorizationCode 를 UTF-8 문자열로>", "givenName": "…", "familyName": "…" }` (이름은 애플이 처음 한 번만 줍니다 — 없으면 빼거나 빈 문자열) |
+   | 사용자가 창을 닫음 | `{ "type": "appleLogin", "cancelled": true }` (`ASAuthorizationError.canceled`) |
+   | 그 밖의 실패 | `{ "type": "appleLogin", "error": "<설명>" }` |
+
+4. 웹이 `supabase.auth.signInWithIdToken({ provider: "apple", token: idToken, nonce: <원래 무작위 값> })` 으로 로그인하고 서재로 갑니다. `authorizationCode` 는 지금은 쓰지 않습니다(회원 탈퇴 때 애플 토큰 철회에 쓸 자리).
+
+### 앱(Mac)이 할 일
+
+- Xcode → Signing & Capabilities → **+ Capability → Sign in with Apple** (App ID 에는 이미 켜 두었습니다).
+- `familitale` 메시지 받는 곳에 `appleLogin` 종류를 더합니다. 우리 사이트 메인 프레임에서 온 것만 받는 검사는 1절과 같습니다.
+- `nonce` 가 소문자 16진수 64자가 아니면 열지 않고 `error` 로 알립니다.
+- 토큰·코드는 로그에 찍지 않습니다.
+
+### 사장님이 할 일 (한 번만)
+
+Supabase → Authentication → Sign In / Providers → **Apple** → 켜기 → **Client IDs** 에 `kr.yogico.voicestory` → 저장. (Secret Key 는 웹에서 애플 로그인을 열 때만 필요해서 지금은 비워 둡니다.)
+
+### 시험
+
+- 시뮬레이터: 설정 앱에서 Apple 계정으로 로그인해 두어야 애플 로그인 창이 뜹니다. 안 되면 실제 아이폰(TestFlight)에서 시험합니다.
+- 애플 로그인 → 서재로 가면 성공. 창을 닫으면 단추를 다시 누를 수 있어야 합니다.
+- 같은 이메일의 구글 회원이 애플로 들어오면(이메일 가리기 안 함) Supabase 가 같은 회원으로 잇습니다. 이메일 가리기를 고르면 새 회원이 됩니다.
 
 ## 3. 애플 결제 (`purchase`) — 아직 안 정함
 
