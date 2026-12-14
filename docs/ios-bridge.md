@@ -12,6 +12,7 @@
 | 앱이 웹에 알릴 때 쓰는 이벤트 | `familitale-native` (`window.dispatchEvent(new CustomEvent("familitale-native", { detail }))`) |
 | 구글 로그인 뒤 돌아올 주소 | `kr.yogico.voicestory://login` |
 | 앱 시작 주소 | `https://www.familitale.com/?app=ios` |
+| 애플 결제 확인(앱 → 서버) | `https://www.familitale.com/api/billing/apple/verify` (3절) |
 
 웹은 `window.webkit.messageHandlers.familitale` 가 있을 때만 다리를 씁니다. 없으면(웹, 안드로이드, 다리 넣기 전 아이폰 빌드) 지금까지처럼 화면을 구글로 넘깁니다.
 
@@ -116,6 +117,143 @@ Supabase → Authentication → Sign In / Providers → **Apple** → 켜기 →
 - 애플 로그인 → 서재로 가면 성공. 창을 닫으면 단추를 다시 누를 수 있어야 합니다.
 - 같은 이메일의 구글 회원이 애플로 들어오면(이메일 가리기 안 함) Supabase 가 같은 회원으로 잇습니다. 이메일 가리기를 고르면 새 회원이 됩니다.
 
-## 3. 애플 결제 (`purchase`) — 아직 안 정함
+## 3. 애플 결제 (`products` · `purchase` · `restore`) — 확정 (2026-12-14)
 
-StoreKit 2 로 산 결과(JWS)를 웹이 서버(`/api/billing/apple/...`)로 보내 확인하는 방식으로 갑니다. 상품 ID 목록은 앱에 고정하지 않고 서버에서 받습니다. 정해지면 여기에 적습니다.
+왜: 아이폰 앱 안에서 디지털 상품(가족 패스·스타트팩·크레딧)을 팔 때는 애플 결제만 써야 합니다(심사 지침 3.1.1). 구독·비소모품이 있으면 "구입 복원" 단추도 있어야 합니다. 웹 결제·플레이 스토어 링크는 아이폰 앱에서 이미 감춰 두었습니다.
+
+큰 줄기:
+
+- 요금제 화면·단추·문구는 지금처럼 **웹이 그립니다.** 앱은 애플 결제 창을 띄우고, 산 결과를 **서버에 직접** 보낸 뒤, 웹에는 결과만 알립니다.
+- 상품 ID 는 앱에 고정하지 않습니다. 웹이 메시지에 실어 보냅니다(서버·관리실에서 바꿀 수 있게).
+- 누가 샀는지는 `appAccountToken`(= 우리 회원 id, UUID)으로 압니다. 웹이 넘기고, 앱이 애플 결제에 그대로 붙입니다. 애플이 서명한 거래(JWS) 안에 이 값이 들어 있어서 서버는 로그인 확인 없이 회원을 찾습니다.
+- 서버가 "받았다"고 답한 뒤에만 `transaction.finish()` 합니다. 앱이 꺼지거나 인터넷이 끊겨도 애플이 다음에 다시 줍니다.
+
+### 상품 ID (구글 플레이와 같음)
+
+| 상품 ID | App Store Connect 종류 | 값(참고) |
+|---|---|---|
+| `family_pass` | 자동 갱신 구독 · 그룹 "가족 패스" · 1개월 | 9,900원 |
+| `family_pass_yearly` | 자동 갱신 구독 · 같은 그룹 · 1년 | 99,000원 |
+| `starter_pack` | 비소모품 | 4,900원 |
+| `credit_pack_1` · `credit_pack_2` · `credit_pack_3` | 소모품 | 4,900 · 9,900 · 19,900원 |
+
+값은 App Store Connect 에 넣은 것이 기준입니다. 웹은 앱이 알려 준 `displayPrice` 를 그대로 보여 줍니다(3-1).
+
+### 3-1. 상품 값 묻기 (`products`)
+
+```js
+window.webkit.messageHandlers.familitale.postMessage({ type: "products", productIds: ["family_pass", "family_pass_yearly", "starter_pack", "credit_pack_1", "credit_pack_2", "credit_pack_3"] })
+```
+
+앱이 `Product.products(for: productIds)` 로 찾아 웹에 알립니다.
+
+| 경우 | detail |
+|---|---|
+| 성공 | `{ "type": "products", "products": [{ "productId": "family_pass", "displayName": "…", "displayPrice": "₩9,900", "price": "9900", "kind": "subscription", "period": "P1M" }, …], "missing": ["<못 찾은 ID>"] }` |
+| 실패 | `{ "type": "products", "error": "<설명>" }` |
+
+- `kind`: `subscription` · `nonConsumable` · `consumable`
+- `period`: 구독만, ISO 8601(`P1M` 1개월, `P1Y` 1년). 구독이 아니면 뺍니다.
+- `price`: `Decimal` 을 문자열로(예 `"9900"`).
+- 화면 값과 결제 창 값이 어긋나면 심사에서 걸리므로, 웹은 아이폰 앱에서 `displayPrice` 만 씁니다.
+
+### 3-2. 사기 (`purchase`)
+
+```js
+window.webkit.messageHandlers.familitale.postMessage({ type: "purchase", productId: "family_pass", appAccountToken: "<회원 id (UUID)>" })
+```
+
+앱:
+
+1. `appAccountToken` 이 UUID 가 아니거나 상품을 못 찾으면 결제 창을 열지 않고 `error`.
+2. `product.purchase(options: [.appAccountToken(<UUID>)])` 로 애플 결제 창을 띄웁니다.
+3. 결과
+   - `.success(.verified(transaction))` → 3-5 로 서버에 보내기(`source: "purchase"`) → 답의 `finish` 가 true 면 `await transaction.finish()`.
+   - `.success(.unverified)` → 서버에 보내지 않고 finish 도 하지 않고 `error`.
+   - `.userCancelled` → `cancelled`.
+   - `.pending`(보호자 승인 대기 등) → `pending`. 승인되면 나중에 `Transaction.updates` 로 옵니다(3-4).
+4. 웹에 알림
+
+   | 경우 | detail |
+   |---|---|
+   | 서버까지 반영됨(서버 답 `ok: true`) | `{ "type": "purchase", "productId": "…", "ok": true }` |
+   | 사용자가 창을 닫음 | `{ "type": "purchase", "productId": "…", "cancelled": true }` |
+   | 승인 대기 | `{ "type": "purchase", "productId": "…", "pending": true }` |
+   | 그 밖의 실패(서버 실패 포함) | `{ "type": "purchase", "productId": "…", "error": "<설명>" }` |
+
+결제는 됐는데 서버가 실패하면 `error` 로 알리되 **finish 하지 않습니다.** 다음에 앱을 열 때 다시 보냅니다(3-4). 웹은 "결제는 됐어요. 반영이 늦어지면 앱을 다시 열어 주세요"처럼 안내합니다.
+
+### 3-3. 구입 복원 (`restore`)
+
+```js
+window.webkit.messageHandlers.familitale.postMessage({ type: "restore", appAccountToken: "<회원 id (UUID)>" })
+```
+
+앱:
+
+1. `try await AppStore.sync()` — 애플 계정 확인 창이 뜰 수 있습니다. 닫으면 `cancelled`.
+2. `Transaction.currentEntitlements` 의 확인된(`verified`) 거래를 하나씩 3-5 로 보냅니다(`source: "restore"`, `appAccountToken` 은 웹이 준 값). 답의 `finish` 가 true 면 finish(이미 끝난 거래라도 괜찮습니다).
+3. 웹에 알림: `{ "type": "restore", "ok": true, "count": <서버가 ok 라고 한 수> }` · `{ "type": "restore", "cancelled": true }` · `{ "type": "restore", "error": "<설명>" }`
+
+`currentEntitlements` 에는 살아 있는 구독·비소모품만 나옵니다. 크레딧(소모품)은 복원 대상이 아닙니다.
+
+### 3-4. 늘 켜 둘 것 — 거래 듣기
+
+- 앱이 시작하자마자(웹 화면과 상관없이) `Transaction.updates` 를 듣습니다. 갱신·승인 대기 끝·환불이 여기로 옵니다. 확인된 거래를 3-5 로 보내고(`source: "update"`), `finish` 가 true 면 finish.
+- 앱 시작 때 `Transaction.unfinished` 도 한 번 돌며 같은 방법으로 보냅니다(`source: "unfinished"`).
+- 서버 답이 `ok: true` 이면 웹에 `{ "type": "purchaseUpdated", "productId": "…" }` 를 알립니다(웹이 잔액·패스를 다시 읽음). 웹이 아직 안 떠 있으면 건너뜁니다.
+
+### 3-5. 서버에 보내기 (앱 → 서버 직접)
+
+```
+POST https://www.familitale.com/api/billing/apple/verify
+Content-Type: application/json
+
+{ "jws": "<거래 서명 문자열>", "source": "purchase" | "restore" | "update" | "unfinished", "appAccountToken": "<웹이 준 회원 id — 없으면 뺌>" }
+```
+
+- `jws`: `VerificationResult<Transaction>` 의 `jwsRepresentation` 그대로.
+- 답(200): `{ "ok": true | false, "finish": true | false, "code": "<실패 까닭, 있을 때>" }`
+  - 앱은 **`finish` 가 true 일 때만** `transaction.finish()` 합니다.
+  - 200 이 아니거나 인터넷 오류면 finish 하지 않습니다(3-4 가 다음에 다시 보냄).
+- 로그인 쿠키·토큰은 보내지 않습니다. 서버가 애플 서명을 확인하고 거래 안의 `appAccountToken` 으로 회원을 찾습니다.
+- 주소는 꼭 `www.familitale.com` 으로 씁니다(www 없는 주소는 넘겨주기가 끼어듭니다).
+- JWS 는 로그에 찍지 않습니다.
+
+서버(Windows)가 지키는 것 — 참고:
+
+- 애플 공식 라이브러리(`@apple/app-store-server-library`)로 서명을 확인합니다(번들 ID `kr.yogico.voicestory`).
+- 환경: Production·Sandbox(TestFlight·심사)는 받고, Sandbox 는 시험 결제로 표시합니다. Xcode(로컬 .storekit 시험)는 반영하지 않고 `{ "ok": false, "finish": true, "code": "xcode" }`.
+- 같은 거래를 여러 번 보내도 한 번만 반영합니다(이미 반영했으면 `ok: true, finish: true`).
+- 거래에 `appAccountToken` 이 없으면(앱 밖에서 다시 구독한 경우 등) 같은 원거래(`originalTransactionId`)로 이미 이어진 회원 → 없으면 body 의 `appAccountToken` 순서로 찾습니다.
+- 갱신·환불·해지는 App Store 서버 알림 V2(`https://www.familitale.com/api/billing/apple/notifications`)로도 받습니다.
+
+### 3-6. 구독 관리 (`manageSubscriptions`)
+
+```js
+window.webkit.messageHandlers.familitale.postMessage({ type: "manageSubscriptions" })
+```
+
+앱이 `AppStore.showManageSubscriptions(in: <windowScene>)` 를 띄웁니다. 안 되면 `https://apps.apple.com/account/subscriptions` 를 엽니다. 웹에 알릴 것은 없습니다.
+
+### 앱(Mac)이 할 일
+
+- Xcode → Signing & Capabilities → **+ Capability → In-App Purchase**.
+- `familitale` 메시지 받는 곳에 `products` · `purchase` · `restore` · `manageSubscriptions` 를 더합니다. 출처 검사는 1절과 같습니다.
+- 3-4 의 거래 듣기는 앱 시작 때 한 번만 켭니다(화면이 다시 그려질 때마다 새로 켜지 않게).
+- 로컬 시험: StoreKit Configuration 파일(.storekit)에 위 6개 상품을 같은 ID 로 넣고 스킴에서 고릅니다. 이때 거래 환경이 Xcode 라 서버가 `xcode` 로 답하므로, 웹에 `error` 가 가는 것이 맞습니다.
+
+### 웹(Windows)이 할 일
+
+- 아이폰 앱의 요금제 화면: `products` 로 값을 받아 사기 단추, **구입 복원** 단추, 구독 이름·기간·가격·자동 갱신 안내·이용약관·개인정보 링크(심사 지침 3.1.2).
+- 서버: `/api/billing/apple/verify` · `/api/billing/apple/notifications`, 반영 SQL, 관리실 결제 목록에 애플 결제도 보이기.
+
+### 사장님이 할 일
+
+- 유료 앱 계약이 활성이 된 뒤: App Store Connect → 마음보따리 → 위 표대로 상품 등록. 처음 만드는 상품은 **앱 1.0 버전과 함께 심사에 냅니다**(버전 화면의 "앱 내 구입 및 구독"에서 고름).
+- 앱 정보 → App Store 서버 알림 → 프로덕션·샌드박스 주소 모두 `https://www.familitale.com/api/billing/apple/notifications`(버전 2).
+
+### 시험
+
+1. 로컬(.storekit): 요금제 화면에 ₩ 값이 뜨고, 사기 → 애플 결제 창 → 닫기/사기 결과가 웹에 알려지면 성공.
+2. TestFlight(실제 아이폰, 샌드박스 계정): 사기 → 크레딧·패스가 화면에 바로 보이면 성공. 앱을 지웠다 다시 깔고 "구입 복원" → 패스가 돌아오면 성공.
