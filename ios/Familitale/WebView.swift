@@ -4,9 +4,10 @@ import AuthenticationServices
 
 /// WKWebView를 SwiftUI에서 쓰기 위한 래퍼.
 /// - 앞으로/뒤로 스와이프 동작 허용
-/// - 서비스 도메인 밖 링크(http/https)는 기본 Safari로 열기
+/// - 서비스 도메인 밖 링크(http/https, mailto, tel 등)는 시스템(Safari·메일 등)으로 열기
 /// - 웹 ↔ 앱 다리(docs/ios-bridge.md): `familitale` 메시지 받기, `familitale-native` 이벤트로 알림
-///   - 구글 로그인은 ASWebAuthenticationSession(아이폰 로그인 창)으로 처리
+///   - 구글 로그인: ASWebAuthenticationSession
+///   - 애플 로그인: Sign in with Apple (ASAuthorizationController)
 struct WebView: UIViewRepresentable {
     let url: URL
 
@@ -43,11 +44,15 @@ struct WebView: UIViewRepresentable {
     }
 
     final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate,
-                             WKScriptMessageHandler, ASWebAuthenticationPresentationContextProviding {
+                             WKScriptMessageHandler,
+                             ASWebAuthenticationPresentationContextProviding,
+                             ASAuthorizationControllerDelegate,
+                             ASAuthorizationControllerPresentationContextProviding {
         weak var webView: WKWebView?
         private var authSession: ASWebAuthenticationSession?
+        private var appleAuthController: ASAuthorizationController?
 
-        // MARK: - 네비게이션 (바깥 링크는 외부 브라우저)
+        // MARK: - 네비게이션 (바깥 링크는 외부 앱으로)
 
         func webView(
             _ webView: WKWebView,
@@ -62,10 +67,9 @@ struct WebView: UIViewRepresentable {
                 decisionHandler(.allow)
                 return
             }
-            // 서비스 도메인 밖으로 나가는 링크는 시스템(Safari 등)에 맡긴다.
-            if UIApplication.shared.canOpenURL(target) {
-                UIApplication.shared.open(target)
-            }
+            // 서비스 도메인 밖으로 나가는 링크는 시스템에 맡긴다.
+            // (canOpenURL 검사 없이 바로 open — mailto 등이 막히지 않게)
+            UIApplication.shared.open(target)
             decisionHandler(.cancel)
         }
 
@@ -99,8 +103,10 @@ struct WebView: UIViewRepresentable {
             switch type {
             case "googleLogin":
                 handleGoogleLogin(body)
+            case "appleLogin":
+                handleAppleLogin(body)
             default:
-                break   // 아직 정하지 않은 종류(appleLogin, purchase 등)는 무시
+                break   // 아직 정하지 않은 종류(purchase 등)는 무시
             }
         }
 
@@ -141,6 +147,71 @@ struct WebView: UIViewRepresentable {
             session.start()
         }
 
+        // MARK: - 애플 로그인 (Sign in with Apple)
+
+        private func handleAppleLogin(_ body: [String: Any]) {
+            // nonce 는 소문자 16진수 64자여야 한다(웹이 보낸 SHA-256 16진수).
+            guard let nonce = body["nonce"] as? String, WebBridge.isValidNonce(nonce) else {
+                notifyWeb(["type": "appleLogin", "error": "invalid nonce"])
+                return
+            }
+
+            let request = ASAuthorizationAppleIDProvider().createRequest()
+            request.requestedScopes = [.fullName, .email]
+            // 받은 값 그대로 — 앱에서 다시 해시하지 않는다.
+            request.nonce = nonce
+
+            let controller = ASAuthorizationController(authorizationRequests: [request])
+            controller.delegate = self
+            controller.presentationContextProvider = self
+            // 끝날 때까지 잡아 둔다.
+            self.appleAuthController = controller
+            controller.performRequests()
+        }
+
+        // MARK: - ASAuthorizationControllerDelegate
+
+        func authorizationController(
+            controller: ASAuthorizationController,
+            didCompleteWithAuthorization authorization: ASAuthorization
+        ) {
+            self.appleAuthController = nil
+
+            guard let credential = authorization.credential as? ASAuthorizationAppleIDCredential,
+                  let tokenData = credential.identityToken,
+                  let idToken = String(data: tokenData, encoding: .utf8) else {
+                notifyWeb(["type": "appleLogin", "error": "no identity token"])
+                return
+            }
+
+            // 토큰·코드는 로그에 찍지 않는다.
+            var detail: [String: Any] = ["type": "appleLogin", "idToken": idToken]
+            if let codeData = credential.authorizationCode,
+               let code = String(data: codeData, encoding: .utf8) {
+                detail["authorizationCode"] = code
+            }
+            // 이름은 애플이 처음 한 번만 준다 — 있으면 담고 없으면 뺀다.
+            if let given = credential.fullName?.givenName, !given.isEmpty {
+                detail["givenName"] = given
+            }
+            if let family = credential.fullName?.familyName, !family.isEmpty {
+                detail["familyName"] = family
+            }
+            notifyWeb(detail)
+        }
+
+        func authorizationController(
+            controller: ASAuthorizationController,
+            didCompleteWithError error: Error
+        ) {
+            self.appleAuthController = nil
+            if let authError = error as? ASAuthorizationError, authError.code == .canceled {
+                notifyWeb(["type": "appleLogin", "cancelled": true])
+            } else {
+                notifyWeb(["type": "appleLogin", "error": error.localizedDescription])
+            }
+        }
+
         // MARK: - 앱 → 웹 알림 (`familitale-native`)
 
         private func notifyWeb(_ detail: [String: Any]) {
@@ -152,9 +223,17 @@ struct WebView: UIViewRepresentable {
             }
         }
 
-        // MARK: - ASWebAuthenticationPresentationContextProviding
+        // MARK: - 로그인 창을 올릴 위치
 
         func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
+            anchor()
+        }
+
+        func presentationAnchor(for controller: ASAuthorizationController) -> ASPresentationAnchor {
+            anchor()
+        }
+
+        private func anchor() -> ASPresentationAnchor {
             if let window = webView?.window { return window }
             let scene = UIApplication.shared.connectedScenes
                 .first { $0.activationState == .foregroundActive } as? UIWindowScene
@@ -178,5 +257,10 @@ enum WebBridge {
     static func isAllowedAuthURL(_ url: URL) -> Bool {
         guard url.scheme == "https", let host = url.host else { return false }
         return host.hasSuffix(".supabase.co") && url.path == "/auth/v1/authorize"
+    }
+
+    /// appleLogin 의 nonce 는 소문자 16진수 64자여야 한다.
+    static func isValidNonce(_ s: String) -> Bool {
+        s.count == 64 && s.allSatisfy { ("0"..."9").contains($0) || ("a"..."f").contains($0) }
     }
 }
