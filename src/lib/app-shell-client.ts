@@ -5,7 +5,7 @@
  * 서버 HTML 과 첫 그림은 늘 "web" — 브라우저에 붙은 뒤 앱 안이면 "android" 로 바뀐다(이번 실행 동안 기억한다).
  */
 import { useSyncExternalStore } from "react";
-import { APP_SHELL_ANDROID, APP_SHELL_KEY, detectAppShell, type AppShell } from "@/lib/app-shell";
+import { APP_SHELL_KEY, detectAppShell, type AppShell } from "@/lib/app-shell";
 
 function readShell(): AppShell {
   let stored: string | null = null;
@@ -15,9 +15,9 @@ function readShell(): AppShell {
     /* 저장소가 막힌 브라우저 — 주소·referrer 로만 본다 */
   }
   const shell = detectAppShell({ search: window.location.search, referrer: document.referrer, stored });
-  if (shell === "android" && stored !== APP_SHELL_ANDROID) {
+  if (shell !== "web" && stored !== shell) {
     try {
-      window.sessionStorage.setItem(APP_SHELL_KEY, APP_SHELL_ANDROID);
+      window.sessionStorage.setItem(APP_SHELL_KEY, shell);
     } catch {
       /* 위와 같음 */
     }

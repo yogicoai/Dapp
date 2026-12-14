@@ -14,10 +14,14 @@
  * 순수 파일 — node --test 가 그대로 읽는다(화면 훅은 app-shell-client).
  */
 
-export type AppShell = "android" | "web";
+export type AppShell = "android" | "ios" | "web";
 
 export const APP_SHELL_QUERY = "app";
 export const APP_SHELL_ANDROID = "android";
+/** 아이폰 앱(WKWebView, 2026-12-14) — 앱이 시작 주소에 ?app=ios 를 붙인다. 애플도 앱 안 디지털 상품은 애플 결제로만(3.1.1) */
+export const APP_SHELL_IOS = "ios";
+/** 아이폰 앱 시작 주소(Xcode 앱 설정과 같아야 한다) */
+export const IOS_START_URL = `/?${APP_SHELL_QUERY}=${APP_SHELL_IOS}`;
 /** sessionStorage 열쇠 */
 export const APP_SHELL_KEY = "voice-storybook:app-shell";
 /** TWA(Bubblewrap) 설정에 넣을 시작 주소 */
@@ -48,13 +52,21 @@ if((q||r)&&!shown){d.setAttribute("data-app-intro","");try{sessionStorage.setIte
 
 export function detectAppShell(o: { search?: string | null; referrer?: string | null; stored?: string | null }): AppShell {
   if (o.stored === APP_SHELL_ANDROID) return "android";
+  if (o.stored === APP_SHELL_IOS) return "ios";
   if (typeof o.referrer === "string" && o.referrer.startsWith("android-app://")) return "android";
   if (typeof o.search === "string" && o.search) {
     try {
-      if (new URLSearchParams(o.search).get(APP_SHELL_QUERY) === APP_SHELL_ANDROID) return "android";
+      const q = new URLSearchParams(o.search).get(APP_SHELL_QUERY);
+      if (q === APP_SHELL_ANDROID) return "android";
+      if (q === APP_SHELL_IOS) return "ios";
     } catch {
       /* 이상한 주소 — 웹으로 본다 */
     }
   }
   return "web";
+}
+
+/** 앱(안드로이드·아이폰) 안인가 — 웹 결제(시연·KG)·플레이 스토어 링크를 감출 때 */
+export function isInApp(shell: AppShell): boolean {
+  return shell !== "web";
 }

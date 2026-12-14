@@ -70,7 +70,7 @@ export function ScreenDiag() {
   }, []);
   if (!d) return null;
   const rows: [string, string][] = [
-    ["앱 안", shell === "android" ? "예" : "아니오(웹)"],
+    ["앱 안", shell === "android" ? "예(안드로이드)" : shell === "ios" ? "예(아이폰)" : "아니오(웹)"],
     ["브라우저", d.browser],
     ["전체화면", d.fullscreen ? "예" : "아니오 — 화면을 한 번 눌러 보세요"],
     ["화면 방식", d.displayMode],

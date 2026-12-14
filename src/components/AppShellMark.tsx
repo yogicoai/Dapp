@@ -31,7 +31,7 @@ export function AppShellMark() {
   }, [shell, pathname]);
 
   useEffect(() => {
-    if (shell !== "android") return;
+    if (shell === "web") return;
     const noMenu = (e: MouseEvent) => {
       const t = e.target instanceof Element ? e.target : null;
       if (t?.closest("input, textarea, [contenteditable='true']")) return;

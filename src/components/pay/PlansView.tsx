@@ -62,8 +62,11 @@ export function PlansView({ offer = DEFAULT_OFFER_VIEW, siteInfo }: { offer?: Of
   const [period, setPeriod] = useState<Period>("monthly");
   // 안드로이드 앱 안에서는 웹 결제(시연·KG)로 데려가지 않는다 — 구글 플레이 정책(lib/app-shell).
   // 앱 안의 결제 단추는 구글 플레이 결제(components/billing/GooglePlayBuy, 2026-11-26) — 결제 다리가 없는 옛 앱이면 지금처럼 잠긴다.
-  const inApp = useAppShell() === "android";
-  const demoPay = PAY_DEMO !== "off" && !inApp;
+  // 아이폰 앱 안(2026-12-14)도 웹 결제·플레이 스토어로 데려가지 않는다 — 애플 결제가 붙기 전까지는 안내 한 줄만(애플 3.1.1)
+  const shell = useAppShell();
+  const inApp = shell === "android";
+  const inIos = shell === "ios";
+  const demoPay = PAY_DEMO !== "off" && shell === "web";
   // 값·구성은 관리실 요금제 값(offer.plans) — 연간 할인율도 그 값으로 계산한다(싸지 않으면 할인 꼬리표를 감춘다)
   const plans = plansOf(offer.plans);
   const plan = plans[period];
@@ -84,7 +87,7 @@ export function PlansView({ offer = DEFAULT_OFFER_VIEW, siteInfo }: { offer?: Of
           <br />
           {READ_ALOUD_VOICE}로 들려주세요.
         </p>
-        {PLANS_PREVIEW_NOTE && !inApp && (
+        {PLANS_PREVIEW_NOTE && shell === "web" && (
           <p className="mt-3 break-keep rounded-2xl bg-neutral-100 px-4 py-2 text-xs font-bold leading-snug text-neutral-600">
             {PLANS_PREVIEW_NOTE}
           </p>
@@ -173,6 +176,10 @@ export function PlansView({ offer = DEFAULT_OFFER_VIEW, siteInfo }: { offer?: Of
                 noteId="pass-soon"
               />
             </div>
+          ) : inIos ? (
+            <p id="pass-soon" className="mt-5 break-keep text-center text-xs font-semibold leading-relaxed text-neutral-500">
+              아이폰 앱 결제는 곧 열려요. 이미 산 패스·크레딧은 같은 계정이면 그대로 써요.
+            </p>
           ) : (
             <>
               <div className="mt-5">
@@ -225,6 +232,10 @@ export function PlansView({ offer = DEFAULT_OFFER_VIEW, siteInfo }: { offer?: Of
               noteId="starter-soon"
             />
           </div>
+        ) : inIos ? (
+          <p id="starter-soon" className="mt-5 break-keep text-center text-xs font-semibold leading-relaxed text-neutral-500">
+            아이폰 앱 결제는 곧 열려요. 이미 산 패스·크레딧은 같은 계정이면 그대로 써요.
+          </p>
         ) : (
           <>
             <div className="mt-5">
@@ -322,11 +333,13 @@ export function PlansView({ offer = DEFAULT_OFFER_VIEW, siteInfo }: { offer?: Of
           가족 패스·스타트팩에 든 몫을 다 쓴 뒤에 더할 때 써요.{" "}
           {inApp
             ? "산 크레딧은 같은 계정이면 웹사이트에서도 써요."
+            : inIos
+              ? "아이폰 앱 결제는 곧 열려요. 이미 산 패스·크레딧은 같은 계정이면 그대로 써요."
             : !demoPay
               ? "크레딧은 안드로이드 앱에서 살 수 있어요. 산 크레딧은 같은 계정으로 이 웹사이트에서도 그대로 써요."
               : "묶음을 누르면 결제하기로 가요."}
         </p>
-        {!inApp && !demoPay && (
+        {shell === "web" && !demoPay && (
           <div className="mt-4">
             <BigLink href={PLAY_STORE_APP_URL} colors={colors}>
               앱에서 크레딧 사기

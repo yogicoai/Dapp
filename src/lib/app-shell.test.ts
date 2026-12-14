@@ -2,7 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import { ANDROID_START_URL, APP_INTRO_KEY, APP_SHELL_BOOT_SCRIPT, APP_SHELL_KEY, detectAppShell } from "./app-shell.ts";
+import { ANDROID_START_URL, APP_INTRO_KEY, APP_SHELL_BOOT_SCRIPT, APP_SHELL_KEY, IOS_START_URL, detectAppShell, isInApp } from "./app-shell.ts";
 
 describe("안드로이드 앱(TWA) 안인가 — 구글 플레이 정책상 앱 안에서는 웹 결제로 데려가지 않는다(2026-10-20)", () => {
   it("시작 주소 ?app=android · referrer android-app:// · 이번 실행에 기억한 값", () => {
@@ -13,7 +13,6 @@ describe("안드로이드 앱(TWA) 안인가 — 구글 플레이 정책상 앱 
   });
   it("그 밖에는 웹", () => {
     assert.equal(detectAppShell({}), "web");
-    assert.equal(detectAppShell({ search: "?app=ios" }), "web");
     assert.equal(detectAppShell({ search: "", referrer: "https://www.google.com/", stored: null }), "web");
     assert.equal(detectAppShell({ stored: "web" }), "web");
   });
@@ -28,7 +27,7 @@ describe("안드로이드 앱(TWA) 안인가 — 구글 플레이 정책상 앱 
   });
   it("요금제·결제하기 화면이 앱 안에서는 웹 결제 단추를 감춘다", () => {
     const plans = readFileSync(new URL("../components/pay/PlansView.tsx", import.meta.url), "utf8");
-    assert.ok(plans.includes('const demoPay = PAY_DEMO !== "off" && !inApp;'));
+    assert.ok(plans.includes('const demoPay = PAY_DEMO !== "off" && shell === "web";'));
     assert.ok(!plans.includes('PAY_DEMO === "off" ?'), "결제 단추는 demoPay 로만 고른다");
     const checkout = readFileSync(new URL("../components/pay/CheckoutDemo.tsx", import.meta.url), "utf8");
     assert.ok(checkout.includes("if (inApp) {"));
@@ -100,7 +99,7 @@ describe("첫 그림 전 스크립트 — 앱 안이면 첫 그림부터 검게,
       { store: { [APP_SHELL_KEY]: "web" } },
     ];
     for (const c of cases) {
-      const expected = detectAppShell({ search: c.search, referrer: c.referrer, stored: c.store?.[APP_SHELL_KEY] ?? null });
+      const expected = detectAppShell({ search: c.search, referrer: c.referrer, stored: c.store?.[APP_SHELL_KEY] ?? null }) === "android" ? "android" : "web"; // 첫 그림 전 스크립트는 안드로이드만(검은 바탕) — 아이폰은 화면 훅이 알아본다
       assert.equal(boot(c).attrs["data-app-shell"] === "android" ? "android" : "web", expected, JSON.stringify(c));
     }
   });
@@ -109,5 +108,29 @@ describe("첫 그림 전 스크립트 — 앱 안이면 첫 그림부터 검게,
     assert.ok(layout.includes("__html: APP_SHELL_BOOT_SCRIPT"));
     assert.ok(layout.indexOf("APP_SHELL_BOOT_SCRIPT }}") < layout.indexOf("<ThemeProvider>"), "그림보다 먼저 돌아야 한다");
     assert.ok(layout.includes("<AppIntro />"));
+  });
+});
+
+describe("아이폰 앱(WKWebView) 안인가 — 애플도 앱 안에서는 웹 결제로 데려가지 않는다(2026-12-14)", () => {
+  it("시작 주소 ?app=ios · 이번 실행에 기억한 값", () => {
+    assert.equal(IOS_START_URL, "/?app=ios");
+    assert.equal(detectAppShell({ search: "?app=ios" }), "ios");
+    assert.equal(detectAppShell({ stored: "ios" }), "ios");
+    assert.equal(detectAppShell({ search: "?app=iphone" }), "web");
+  });
+  it("앱 안 판단", () => {
+    assert.equal(isInApp("ios"), true);
+    assert.equal(isInApp("android"), true);
+    assert.equal(isInApp("web"), false);
+  });
+  it("아이폰 앱 안에서는 웹 결제 단추·플레이 스토어 링크를 감춘다", () => {
+    const plans = readFileSync(new URL("../components/pay/PlansView.tsx", import.meta.url), "utf8");
+    assert.ok(plans.includes('const demoPay = PAY_DEMO !== "off" && shell === "web";'));
+    assert.ok(plans.includes('{shell === "web" && !demoPay && ('));
+    assert.equal(plans.split(") : inIos ? (").length - 1, 2, "패스·스타트팩 둘 다 아이폰 안내");
+    const checkout = readFileSync(new URL("../components/pay/CheckoutDemo.tsx", import.meta.url), "utf8");
+    assert.ok(checkout.includes('const inApp = shell !== "web";'));
+    const billing = readFileSync(new URL("../components/pay/BillingDemo.tsx", import.meta.url), "utf8");
+    assert.ok(billing.includes('if (shell === "ios") {'));
   });
 });

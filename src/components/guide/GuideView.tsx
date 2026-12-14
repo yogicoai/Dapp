@@ -53,7 +53,7 @@ export function GuideView({ siteInfo, sample }: { siteInfo?: SiteInfo | null; sa
   const { theme } = useTheme();
   const colors: Colors = theme.colors;
   const info = useSiteInfo(siteInfo);
-  const inApp = useAppShell() === "android";
+  const inApp = useAppShell() !== "web";
   const waits = guideWaits();
 
   return (
