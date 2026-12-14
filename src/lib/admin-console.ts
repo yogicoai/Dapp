@@ -96,7 +96,7 @@ export const ADMIN_NAV: readonly AdminNavItem[] = [
   // 공개 동화 — 회원 종류마다 어떤 세계명작·전래동화를 보여 줄지(2026-10-02 사장님 "운영 쪽에")
   { key: "library", href: "/admin/library", label: "공개 동화", group: "운영", icon: "book" },
   { key: "support", href: "/admin/support", label: "의견·오류", group: "운영", icon: "inbox" },
-  { key: "billing", href: "/admin/billing", label: "결제·구독", group: "매출", icon: "card", tag: "연동 전" },
+  { key: "billing", href: "/admin/billing", label: "결제·구독", group: "매출", icon: "card" }, // 12-14 구글 플레이 결제 연결로 '연동 전' 꼬리표 뗌
   { key: "pricing", href: "/admin/pricing", label: "요금제·가격", group: "매출", icon: "tag" },
   // 혜택·이벤트 — 요기보 회원 혜택(모두 같은 코드)·요기보 구매 고객 시리얼, 받은 고객 목록(2026-10-22 사장님 "혜택 또는 이벤트 관리")
   { key: "benefits", href: "/admin/benefits", label: "혜택·이벤트", group: "매출", icon: "tag" },

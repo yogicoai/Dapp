@@ -58,7 +58,7 @@ describe("메뉴", () => {
       assert.ok(existsSync(at(`app${n.href}/page.tsx`)), `${n.href} 화면 파일이 없다`);
     }
   });
-  it("열 메뉴(10-19 검색 노출 · 10-22 혜택·이벤트 더함) · 세 묶음 · 결제엔 '연동 전', 가격정책 확인 데이터엔 '지울 예정' 꼬리표 · 공개 동화는 운영 묶음", () => {
+  it("열 메뉴(10-19 검색 노출 · 10-22 혜택·이벤트 더함) · 세 묶음 · 결제는 꼬리표 없음(12-14 구글 결제 연결), 가격정책 확인 데이터엔 '지울 예정' 꼬리표 · 공개 동화는 운영 묶음", () => {
     assert.equal(ADMIN_NAV.length, 10);
     assert.equal(ADMIN_NAV.find((n) => n.key === "benefits")?.group, "매출");
     assert.equal(ADMIN_NAV.find((n) => n.key === "seo")?.group, "회사");
@@ -67,8 +67,7 @@ describe("메뉴", () => {
     assert.deepEqual(
       ADMIN_NAV.filter((n) => n.tag).map((n) => [n.key, n.tag]),
       [
-        ["billing", "연동 전"],
-        ["report", "지울 예정"],
+                ["report", "지울 예정"],
       ],
     );
   });

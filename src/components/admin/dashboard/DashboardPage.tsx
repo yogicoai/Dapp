@@ -137,10 +137,10 @@ export function DashboardPage() {
             <section className="flex flex-col gap-3 rounded-2xl bg-[#f9fafb] p-5 ring-1 ring-inset ring-[#e5e8eb]">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="text-[17px] font-bold tracking-tight text-[#191f28]">실제 결제</h2>
-                <Badge tone="amber">연동 전</Badge>
+                <Badge tone="green">구글 결제 연결</Badge>
               </div>
               <p className="break-keep text-sm font-medium leading-relaxed text-[#6b7684]">
-                결제사를 연결하면 오늘 매출·구독 수가 여기 보여요. 지금 숫자는 전부 토큰이에요.
+                안드로이드 앱 결제(구글 플레이)가 연결됐어요. 결제·구독·환불 내역은 결제·구독 화면에서 봐요. 위 숫자는 토큰이에요.
               </p>
               <AdminLink
                 href="/admin/billing"
