@@ -30,7 +30,31 @@ export const IOS_NATIVE_EVENT = "familitale-native";
 
 export type IosBridge = { postMessage(message: unknown): void };
 /** 앱이 보내는 detail — 앱이 보낸 값이라 모양을 믿지 않고 하나씩 본다 */
-export type IosNativeDetail = { type?: unknown; url?: unknown; cancelled?: unknown; error?: unknown };
+export type IosNativeDetail = {
+  type?: unknown;
+  url?: unknown;
+  cancelled?: unknown;
+  error?: unknown;
+  // appleLogin(2절)
+  idToken?: unknown;
+  authorizationCode?: unknown;
+  givenName?: unknown;
+  familyName?: unknown;
+};
+
+const toHex = (bytes: Uint8Array) => Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+
+/**
+ * 애플 로그인 nonce(2절) — 무작위 값(raw)은 웹이 들고 있다가 Supabase 에 보내고, 그 SHA-256 16진수(hashed)를 앱에 넘긴다.
+ * 애플은 hashed 를 토큰에 그대로 넣고, Supabase 는 raw 의 해시와 맞춰 본다 — 남이 가로챈 토큰을 다른 기기에서 못 쓰게.
+ */
+export async function makeAppleNonce(): Promise<{ raw: string; hashed: string }> {
+  const bytes = new Uint8Array(32);
+  globalThis.crypto.getRandomValues(bytes);
+  const raw = toHex(bytes);
+  const digest = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(raw));
+  return { raw, hashed: toHex(new Uint8Array(digest)) };
+}
 
 /** 다리가 있는 아이폰 앱 안이면 다리, 아니면 null */
 export function getIosBridge(w: unknown = typeof window === "undefined" ? undefined : window): IosBridge | null {

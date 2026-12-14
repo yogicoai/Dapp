@@ -2,15 +2,17 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useTheme } from "@/components/ThemeProvider";
 import {
   enterGuest,
+  finishIosAppleLogin,
   finishIosGoogleLogin,
   finishOAuthLogin,
   isGoogleLoginEnabled,
   logIn,
   signInWithGoogle,
+  startIosAppleLogin,
 } from "@/lib/auth";
 import { safeAdminNext } from "@/lib/admin-console";
 import { APP_NAME, APP_TAGLINE } from "@/lib/brand";
@@ -38,6 +40,12 @@ function afterLoginPath(): string {
   if (typeof window === "undefined") return "/";
   return safeAdminNext(new URLSearchParams(window.location.search).get("next")) ?? pendingPromoPath() ?? "/";
 }
+
+// 다리 있는 아이폰 앱 안인가 — 실행 중에는 바뀌지 않는다. 서버 HTML·첫 그림은 늘 false(애플 단추는 붙은 뒤에 나온다)
+const noSubscribe = () => () => {};
+const readInIosApp = () => getIosBridge() !== null;
+const NOT_IN_IOS_APP = () => false;
+const str = (v: unknown) => (typeof v === "string" ? v : undefined);
 
 export default function LoginPage() {
   const router = useRouter();
@@ -94,37 +102,69 @@ export default function LoginPage() {
   }, [router]);
 
   /*
-   * 아이폰 앱(다리 있는 빌드) — 구글 로그인은 앱이 띄운 iOS 로그인 창에서 한다(lib/ios-bridge).
-   * 창이 끝나면 앱이 이벤트로 돌아온 주소를 알려 준다. 화면이 다시 뜨지 않으니 여기서 로그인을 마치고 서재로 보낸다.
+   * 아이폰 앱(다리 있는 빌드) — 구글·애플 로그인은 앱이 띄운 iOS 창에서 한다(lib/ios-bridge 1·2절).
+   * 창이 끝나면 앱이 이벤트로 결과를 알려 준다. 화면이 다시 뜨지 않으니 여기서 로그인을 마치고 서재로 보낸다.
    * 사용자가 창을 닫으면 단추만 다시 누를 수 있게 돌려놓는다.
    */
+  const inIosApp = useSyncExternalStore(noSubscribe, readInIosApp, NOT_IN_IOS_APP);
+  const appleNonce = useRef<string | null>(null);
   useEffect(() => {
     if (!getIosBridge()) return;
+    const done = (p: Promise<{ ok: true } | { ok: false; error: string }>, fail: string) =>
+      p
+        .then((res) => {
+          if (res.ok) {
+            router.replace(afterLoginPath());
+            return;
+          }
+          setError(res.error);
+          setBusy(false);
+        })
+        .catch(() => {
+          setError(fail);
+          setBusy(false);
+        });
     const onNative = (e: Event) => {
       const d = (e as CustomEvent<IosNativeDetail | null>).detail;
-      if (!d || d.type !== "googleLogin") return;
-      if (typeof d.url === "string") {
-        finishIosGoogleLogin(d.url)
-          .then((res) => {
-            if (res.ok) {
-              router.replace(afterLoginPath());
-              return;
-            }
-            setError(res.error);
-            setBusy(false);
-          })
-          .catch(() => {
-            setError("구글 로그인을 마치지 못했어요. 다시 해 주세요.");
-            setBusy(false);
-          });
+      if (!d) return;
+      if (d.type === "googleLogin") {
+        const fail = "구글 로그인을 마치지 못했어요. 다시 해 주세요.";
+        if (typeof d.url === "string") {
+          done(finishIosGoogleLogin(d.url), fail);
+          return;
+        }
+        if (d.cancelled !== true) setError(fail);
+        setBusy(false);
         return;
       }
-      if (d.cancelled !== true) setError("구글 로그인을 마치지 못했어요. 다시 해 주세요.");
-      setBusy(false);
+      if (d.type === "appleLogin") {
+        const fail = "애플 로그인을 마치지 못했어요. 다시 해 주세요.";
+        const rawNonce = appleNonce.current;
+        appleNonce.current = null;
+        if (typeof d.idToken === "string" && d.idToken && rawNonce) {
+          done(finishIosAppleLogin({ idToken: d.idToken, rawNonce, givenName: str(d.givenName), familyName: str(d.familyName) }), fail);
+          return;
+        }
+        if (d.cancelled !== true) setError(fail);
+        setBusy(false);
+      }
     };
     window.addEventListener(IOS_NATIVE_EVENT, onNative);
     return () => window.removeEventListener(IOS_NATIVE_EVENT, onNative);
   }, [router]);
+
+  async function apple() {
+    if (busy) return;
+    setError("");
+    setBusy(true);
+    const res = await startIosAppleLogin();
+    if (res.ok) {
+      appleNonce.current = res.rawNonce; // 앱이 애플 로그인 창을 띄운다 — 끝나면 위 이벤트로 돌아온다
+      return;
+    }
+    setError(res.error);
+    setBusy(false);
+  }
 
   async function google() {
     if (busy) return;
@@ -192,12 +232,28 @@ export default function LoginPage() {
             구글로 시작하기 — 가입은 이 단추 하나로만 받는다. 설정을 켠 뒤에만 보인다(NEXT_PUBLIC_GOOGLE_LOGIN=1).
             안 켠 채로 단추만 있으면 눌렀을 때 오류만 나므로 아예 감추고, 가입은 준비 중이라고만 알린다.
           */}
-          {isGoogleLoginEnabled() ? (
+          {inIosApp ? (
+            <p className="mb-3 break-keep text-center text-sm font-extrabold text-neutral-600">Apple 또는 구글 계정으로 가입하고 로그인해요</p>
+          ) : isGoogleLoginEnabled() ? (
             <p className="mb-3 break-keep text-center text-sm font-extrabold text-neutral-600">구글 계정으로 가입하고 로그인해요</p>
           ) : (
             <p className="mb-3 rounded-xl bg-neutral-50 px-3 py-2 text-center text-xs font-bold text-neutral-500">
               새 가입은 구글 계정으로 받아요 · 지금은 준비 중이에요
             </p>
+          )}
+          {/* Apple로 계속하기 — 아이폰 앱에서만(심사 지침 4.8: 구글 로그인이 있으면 애플 로그인도). 애플 안내대로 검은 바탕·흰 로고, 구글 단추보다 작지 않게 맨 위 */}
+          {inIosApp && (
+            <button
+              type="button"
+              onClick={apple}
+              disabled={busy}
+              className="mb-2.5 flex w-full items-center justify-center gap-2.5 rounded-full border-2 border-black bg-black px-4 py-3.5 text-base font-extrabold text-white shadow-sm transition hover:bg-neutral-800 disabled:opacity-60"
+            >
+              <svg viewBox="0 0 814 1000" className="h-5 w-5" aria-hidden="true" fill="currentColor">
+                <path d="M788.1 340.9c-5.8 4.5-108.2 62.2-108.2 190.5 0 148.4 130.3 200.9 134.2 202.2-.6 3.2-20.7 71.9-68.7 141.9-42.8 61.6-87.5 123.1-155.5 123.1s-85.5-39.5-164-39.5c-76.5 0-103.7 40.8-165.9 40.8s-105.6-57-155.5-127C46.7 790.7 0 663 0 541.8c0-194.4 126.4-297.5 250.8-297.5 66.1 0 121.2 43.4 162.7 43.4 39.5 0 101.1-46 176.3-46 28.5 0 130.9 2.6 198.3 99.2zm-234-181.5c31.1-36.9 53.1-88.1 53.1-139.3 0-7.1-.6-14.3-1.9-20.1-50.6 1.9-110.8 33.7-147.1 75.8-28.5 32.4-55.1 83.6-55.1 135.5 0 7.8 1.3 15.6 1.9 18.1 3.2.6 8.4 1.3 13.6 1.3 45.4 0 102.5-30.4 135.5-71.3z" />
+              </svg>
+              Apple로 계속하기
+            </button>
           )}
           {isGoogleLoginEnabled() && (
             <button

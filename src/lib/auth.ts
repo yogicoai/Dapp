@@ -14,7 +14,7 @@ import {
   loadChildRemote,
   migrateDevicePrefs,
 } from "@/lib/prefs";
-import { getIosBridge, IOS_LOGIN_CALLBACK, parseIosLoginCallback } from "@/lib/ios-bridge";
+import { getIosBridge, IOS_LOGIN_CALLBACK, makeAppleNonce, parseIosLoginCallback } from "@/lib/ios-bridge";
 import { currentUid, getSupabase, rememberUid } from "@/lib/supabase";
 
 // 아이디를 이메일로 합성할 때 쓰는 도메인. Supabase가 .local 같은 비표준 TLD는
@@ -217,6 +217,48 @@ export async function finishIosGoogleLogin(callbackUrl: unknown): Promise<AuthRe
   const { error } = await sb.auth.setSession({ access_token: r.accessToken, refresh_token: r.refreshToken });
   if (error) return { ok: false, error: friendly(error.message) };
   return (await finishOAuthLogin()) ?? { ok: false, error: "구글 로그인을 마치지 못했어요. 다시 해 주세요." };
+}
+
+/* ── 애플 로그인(아이폰 앱만, 2026-12-14) ─────────────────────────────────
+ *
+ * 구글 로그인이 있는 앱은 애플 로그인도 있어야 한다(App Store 심사 지침 4.8). 아이폰 앱의 애플 로그인 창에서
+ * 받은 토큰으로 Supabase 에 들어간다(lib/ios-bridge 2절·docs/ios-bridge.md). 웹·안드로이드에는 단추가 없다.
+ * 켜는 법(사장님): Supabase → Authentication → Providers → Apple 켜기, Client IDs 에 kr.yogico.voicestory.
+ */
+
+/** 애플 로그인 창을 띄워 달라고 앱에 부탁한다 — 돌려받은 raw nonce 는 로그인을 마칠 때 쓴다 */
+export async function startIosAppleLogin(): Promise<{ ok: true; rawNonce: string } | { ok: false; error: string }> {
+  const ios = getIosBridge();
+  if (!ios) return { ok: false, error: "아이폰 앱에서만 쓸 수 있어요." };
+  try {
+    const { raw, hashed } = await makeAppleNonce();
+    ios.postMessage({ type: "appleLogin", nonce: hashed });
+    return { ok: true, rawNonce: raw };
+  } catch {
+    return { ok: false, error: "애플 로그인을 시작하지 못했어요." };
+  }
+}
+
+/** 앱이 돌려준 애플 토큰으로 로그인을 마친다 — 이름은 애플이 처음 한 번만 주므로 그때 회원 정보에 남겨 둔다 */
+export async function finishIosAppleLogin(o: {
+  idToken: string;
+  rawNonce: string;
+  givenName?: string;
+  familyName?: string;
+}): Promise<AuthResult> {
+  const sb = getSupabase();
+  if (!sb) return { ok: false, error: "서버(Supabase)가 설정되지 않았어요." };
+  const { error } = await sb.auth.signInWithIdToken({ provider: "apple", token: o.idToken, nonce: o.rawNonce });
+  if (error) return { ok: false, error: friendly(error.message) };
+  const given = o.givenName?.trim() ?? "";
+  const family = o.familyName?.trim() ?? "";
+  if (given || family) {
+    // 한글 이름은 성+이름 붙여서, 그 밖에는 이름 성 — 실패해도 로그인은 그대로
+    const hangul = /[가-힣]/.test(given + family);
+    const full = hangul ? `${family}${given}` : [given, family].filter(Boolean).join(" ");
+    await sb.auth.updateUser({ data: { full_name: full, given_name: given, family_name: family } }).catch(() => {});
+  }
+  return (await finishOAuthLogin()) ?? { ok: false, error: "애플 로그인을 마치지 못했어요. 다시 해 주세요." };
 }
 
 /**
