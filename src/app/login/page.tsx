@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { useTheme } from "@/components/ThemeProvider";
 import {
   enterGuest,
+  finishIosGoogleLogin,
   finishOAuthLogin,
   isGoogleLoginEnabled,
   logIn,
@@ -13,6 +14,7 @@ import {
 } from "@/lib/auth";
 import { safeAdminNext } from "@/lib/admin-console";
 import { APP_NAME, APP_TAGLINE } from "@/lib/brand";
+import { getIosBridge, IOS_NATIVE_EVENT, type IosNativeDetail } from "@/lib/ios-bridge";
 import { pendingPromoPath } from "@/lib/promo-client";
 import { NO_TAPS, nextTap, opensSecretDoor } from "@/lib/review-login";
 import { RETENTION_DAYS } from "@/lib/retention";
@@ -89,6 +91,39 @@ export default function LoginPage() {
     return () => {
       alive = false;
     };
+  }, [router]);
+
+  /*
+   * 아이폰 앱(다리 있는 빌드) — 구글 로그인은 앱이 띄운 iOS 로그인 창에서 한다(lib/ios-bridge).
+   * 창이 끝나면 앱이 이벤트로 돌아온 주소를 알려 준다. 화면이 다시 뜨지 않으니 여기서 로그인을 마치고 서재로 보낸다.
+   * 사용자가 창을 닫으면 단추만 다시 누를 수 있게 돌려놓는다.
+   */
+  useEffect(() => {
+    if (!getIosBridge()) return;
+    const onNative = (e: Event) => {
+      const d = (e as CustomEvent<IosNativeDetail | null>).detail;
+      if (!d || d.type !== "googleLogin") return;
+      if (typeof d.url === "string") {
+        finishIosGoogleLogin(d.url)
+          .then((res) => {
+            if (res.ok) {
+              router.replace(afterLoginPath());
+              return;
+            }
+            setError(res.error);
+            setBusy(false);
+          })
+          .catch(() => {
+            setError("구글 로그인을 마치지 못했어요. 다시 해 주세요.");
+            setBusy(false);
+          });
+        return;
+      }
+      if (d.cancelled !== true) setError("구글 로그인을 마치지 못했어요. 다시 해 주세요.");
+      setBusy(false);
+    };
+    window.addEventListener(IOS_NATIVE_EVENT, onNative);
+    return () => window.removeEventListener(IOS_NATIVE_EVENT, onNative);
   }, [router]);
 
   async function google() {

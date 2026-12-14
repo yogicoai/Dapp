@@ -14,6 +14,7 @@ import {
   loadChildRemote,
   migrateDevicePrefs,
 } from "@/lib/prefs";
+import { getIosBridge, IOS_LOGIN_CALLBACK, parseIosLoginCallback } from "@/lib/ios-bridge";
 import { currentUid, getSupabase, rememberUid } from "@/lib/supabase";
 
 // 아이디를 이메일로 합성할 때 쓰는 도메인. Supabase가 .local 같은 비표준 TLD는
@@ -165,6 +166,19 @@ export function isGoogleLoginEnabled(): boolean {
 export async function signInWithGoogle(): Promise<{ ok: boolean; error?: string }> {
   const sb = getSupabase();
   if (!sb) return { ok: false, error: "서버(Supabase)가 설정되지 않았어요." };
+  // 아이폰 앱(다리 있는 빌드, 2026-12-14) — 구글이 앱 안 웹 화면 로그인을 막으므로 주소만 만들어 앱에 넘긴다.
+  // 앱이 iOS 로그인 창을 띄우고, 끝나면 로그인 화면이 앱 이벤트를 받아 finishIosGoogleLogin 으로 마친다(lib/ios-bridge).
+  const ios = getIosBridge();
+  if (ios) {
+    const { data, error } = await sb.auth.signInWithOAuth({
+      provider: "google",
+      options: { redirectTo: IOS_LOGIN_CALLBACK, skipBrowserRedirect: true },
+    });
+    if (error) return { ok: false, error: friendly(error.message) };
+    if (!data?.url) return { ok: false, error: "구글 로그인을 시작하지 못했어요." };
+    ios.postMessage({ type: "googleLogin", url: data.url });
+    return { ok: true };
+  }
   const redirectTo =
     typeof window !== "undefined" ? `${window.location.origin}/login` : undefined;
   const { error } = await sb.auth.signInWithOAuth({ provider: "google", options: { redirectTo } });
@@ -188,6 +202,21 @@ export async function finishOAuthLogin(): Promise<AuthResult | null> {
   // 이어서 틀기(연속 보기)도 같이 되살린다 — 기기를 바꿔도 따라가게.
   await loadAutoNextRemote().catch(() => {});
   return { ok: true, profile };
+}
+
+/**
+ * 아이폰 앱의 iOS 로그인 창에서 돌아온 주소로 구글 로그인을 마친다(lib/ios-bridge).
+ * 화면이 다시 뜨지 않으므로(같은 로그인 화면 그대로) 로그인 값을 직접 넣고, 웹과 같은 뒷정리(finishOAuthLogin)를 한다.
+ */
+export async function finishIosGoogleLogin(callbackUrl: unknown): Promise<AuthResult> {
+  const sb = getSupabase();
+  if (!sb) return { ok: false, error: "서버(Supabase)가 설정되지 않았어요." };
+  const r = parseIosLoginCallback(callbackUrl);
+  if (r.kind === "error") return { ok: false, error: friendly(r.message) };
+  if (r.kind !== "session") return { ok: false, error: "구글 로그인을 마치지 못했어요. 다시 해 주세요." };
+  const { error } = await sb.auth.setSession({ access_token: r.accessToken, refresh_token: r.refreshToken });
+  if (error) return { ok: false, error: friendly(error.message) };
+  return (await finishOAuthLogin()) ?? { ok: false, error: "구글 로그인을 마치지 못했어요. 다시 해 주세요." };
 }
 
 /**
