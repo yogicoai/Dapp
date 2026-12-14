@@ -1,0 +1,8 @@
+# Xcode 사용자/빌드 산출물 (공유 불필요)
+build/
+DerivedData/
+*.xcuserstate
+xcuserdata/
+*.xcscmblueprint
+*.moved-aside
+.DS_Store
