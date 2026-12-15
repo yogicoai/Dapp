@@ -75,6 +75,9 @@ const ALLOWED = new Set([
   "@/components/billing/GooglePlayBuy",
   // 앱 안 크레딧 사기 단추와 '내 크레딧' 잔액(2026-12-04) — 같은 guard 가 지킨다.
   "@/components/billing/GooglePlayCredits",
+  // 아이폰 앱 안의 애플 결제 단추·구독 안내·구입 복원(2026-12-14) — 진짜 결제 길은 이 파일과 lib/app-store-client 에만 있고,
+  // 그 모양은 app-store.guard.test 가 지킨다. 시연 파일은 단추를 그리기만 한다.
+  "@/components/billing/AppleBuy",
   // 웹 요금제 화면의 '앱에서 결제하기' 주소(플레이 스토어 앱 페이지, 2026-11-30) — 상품 표·주소만 있는 순수 모듈이고 아무것도 부르지 않는다.
   "@/lib/google-play-products",
 ]);

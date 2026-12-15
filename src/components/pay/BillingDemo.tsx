@@ -21,6 +21,7 @@ import { loadSession } from "@/lib/auth";
 import { PAY_DEMO, clearDemoState, readDemoState, receiptName, type DemoState } from "@/lib/pay-demo";
 import { useAppShell } from "@/lib/app-shell-client";
 import { GooglePlayManageCard } from "@/components/billing/GooglePlayBuy";
+import { AppleManageCard } from "@/components/billing/AppleBuy";
 import { CreditBalance } from "@/components/billing/GooglePlayCredits";
 import {
   CREDIT_EXTRAS_TEXT,
@@ -115,17 +116,13 @@ export function BillingDemo({ terms = DEFAULT_PLAN_TERMS }: { terms?: PlanTerms 
       </PayShell>
     );
   }
-  // 아이폰 앱 안(2026-12-14) — 애플 결제 전이라 남은 크레딧만, '안드로이드 앱에서 결제' 안내는 감춘다(애플 3.1.1)
+  // 아이폰 앱 안(2026-12-14) — App Store 로 산 구독·구독 관리·구입 복원과 남은 크레딧. '안드로이드 앱에서 결제' 안내는 감춘다(애플 3.1.1)
   if (shell === "ios") {
     return (
       <PayShell>
         {top}
         <h1 className="sr-only">내 결제·구독</h1>
-        <Card className="flex flex-col items-center text-center">
-          <p className="break-keep text-[13px] font-medium leading-relaxed text-neutral-500">
-            아이폰 앱 결제는 곧 열려요. 이미 산 패스·크레딧은 같은 계정이면 그대로 써요.
-          </p>
-        </Card>
+        <AppleManageCard />
         <CreditBalance className="bg-white" />
         <SiteFooter compact />
       </PayShell>

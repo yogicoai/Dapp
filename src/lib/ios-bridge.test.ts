@@ -8,8 +8,12 @@ import {
   IOS_LOGIN_CALLBACK,
   IOS_NATIVE_EVENT,
   getIosBridge,
+  iosPayErrorMessage,
   makeAppleNonce,
   parseIosLoginCallback,
+  readIosProducts,
+  readIosPurchase,
+  readIosRestore,
 } from "./ios-bridge.ts";
 
 describe("아이폰 앱 애플 로그인 — 심사 지침 4.8(2026-12-14)", () => {
@@ -102,5 +106,85 @@ describe("아이폰 앱 다리 — 구글 로그인은 iOS 로그인 창으로(2
     const login = readFileSync(new URL("../app/login/page.tsx", import.meta.url), "utf8");
     assert.ok(login.includes("window.addEventListener(IOS_NATIVE_EVENT, onNative);"));
     assert.ok(login.includes("finishIosGoogleLogin("));
+  });
+});
+
+describe("아이폰 앱 다리 3절 애플 결제 — 앱이 보낸 답 읽기(2026-12-14)", () => {
+  it("상품 값: displayPrice 를 그대로 쓰고, 모양이 틀린 줄은 버린다", () => {
+    const r = readIosProducts({
+      type: "products",
+      products: [
+        { productId: "family_pass", displayName: "가족 패스", displayPrice: "₩9,900", price: "9900", kind: "autoRenewable", period: "P1M" },
+        { productId: "family_pass_yearly", displayName: "가족 패스 (연간)", displayPrice: " ₩99,000 ", kind: "autoRenewable", period: "P1Y" },
+        { productId: "starter_pack", displayName: "스타트팩", displayPrice: "₩4,900", kind: "nonConsumable", period: null },
+        { productId: "credit_pack_2", displayPrice: "₩3,300", period: "1 month" },
+        { productId: "", displayPrice: "₩1" },
+        { productId: "credit_pack_1" },
+        { productId: 7, displayPrice: "₩1" },
+        null,
+        "x",
+      ],
+      missing: ["credit_pack_3", 7],
+    });
+    assert.ok(r.ok);
+    assert.deepEqual(
+      r.products.map((p) => [p.productId, p.displayPrice, p.period]),
+      [
+        ["family_pass", "₩9,900", "P1M"],
+        ["family_pass_yearly", "₩99,000", "P1Y"],
+        ["starter_pack", "₩4,900", null],
+        ["credit_pack_2", "₩3,300", null],
+      ],
+    );
+    assert.equal(r.products[0].displayName, "가족 패스");
+    assert.equal(r.products[0].kind, "autoRenewable");
+    assert.deepEqual(r.missing, ["credit_pack_3"]);
+  });
+
+  it("상품 값 오류 — 앱이 보낸 오류는 짧게, 목록이 없으면 오류", () => {
+    assert.deepEqual(readIosProducts({ type: "products", error: "  network\n down " }), { ok: false, error: "network down" });
+    assert.deepEqual(readIosProducts({ type: "products", error: "" }), { ok: false, error: "error" });
+    assert.deepEqual(readIosProducts({ type: "products" }), { ok: false, error: "no products" });
+    assert.deepEqual(readIosProducts({ type: "products", products: [] }), { ok: true, products: [], missing: [] });
+  });
+
+  it("사기 결과 — ok(서버까지 적힘) · cancelled · pending(보호자 승인) · error(까닭)", () => {
+    assert.deepEqual(readIosPurchase({ type: "purchase", productId: "family_pass", ok: true }), { kind: "ok", productId: "family_pass" });
+    assert.deepEqual(readIosPurchase({ type: "purchase", productId: "starter_pack", cancelled: true }), {
+      kind: "cancelled",
+      productId: "starter_pack",
+    });
+    assert.deepEqual(readIosPurchase({ type: "purchase", pending: true }), { kind: "pending", productId: null });
+    assert.deepEqual(readIosPurchase({ type: "purchase", productId: "family_pass", error: "other-owner" }), {
+      kind: "error",
+      productId: "family_pass",
+      code: "other-owner",
+    });
+    // ok 가 문자열 "true" 같은 꾸민 값이면 성공으로 보지 않는다
+    assert.deepEqual(readIosPurchase({ type: "purchase", ok: "true" }), { kind: "error", productId: null, code: "unknown" });
+  });
+
+  it("구입 복원 결과 — count 는 0 이상 정수로", () => {
+    assert.deepEqual(readIosRestore({ type: "restore", ok: true, count: 2 }), { kind: "ok", count: 2 });
+    assert.deepEqual(readIosRestore({ type: "restore", ok: true, count: 2.7 }), { kind: "ok", count: 2 });
+    assert.deepEqual(readIosRestore({ type: "restore", ok: true, count: -1 }), { kind: "ok", count: 0 });
+    assert.deepEqual(readIosRestore({ type: "restore", ok: true }), { kind: "ok", count: 0 });
+    assert.deepEqual(readIosRestore({ type: "restore", cancelled: true }), { kind: "cancelled" });
+    assert.deepEqual(readIosRestore({ type: "restore", error: "server" }), { kind: "error", code: "server" });
+  });
+
+  it("실패 문구 — 서버 쪽 실패(앱이 다음에 다시 보냄)는 '결제는 됐어요', 다른 회원 계정은 따로", () => {
+    for (const code of ["server", "invalid", "not-ready", "db", "product", "bundle", "unverified"]) {
+      assert.match(iosPayErrorMessage(code), /^결제는 됐어요/, code);
+    }
+    assert.match(iosPayErrorMessage("other-owner"), /다른 회원 계정/);
+    assert.match(iosPayErrorMessage("그 밖의 까닭"), /^결제를 끝내지 못했어요/);
+  });
+
+  it("문서 3절과 같은 이름 — 앱(StoreBridge.swift)이 이 이름으로 주고받는다", () => {
+    const doc = readFileSync(new URL("../../docs/ios-bridge.md", import.meta.url), "utf8");
+    for (const s of ["products", "purchase", "restore", "manageSubscriptions", "purchaseUpdated", "appAccountToken", "displayPrice", "/api/billing/apple/verify", "finish"]) {
+      assert.ok(doc.includes(s), `문서에 ${s}`);
+    }
   });
 });

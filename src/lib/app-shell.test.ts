@@ -127,7 +127,8 @@ describe("아이폰 앱(WKWebView) 안인가 — 애플도 앱 안에서는 웹 
     const plans = readFileSync(new URL("../components/pay/PlansView.tsx", import.meta.url), "utf8");
     assert.ok(plans.includes('const demoPay = PAY_DEMO !== "off" && shell === "web";'));
     assert.ok(plans.includes('{shell === "web" && !demoPay && ('));
-    assert.equal(plans.split(") : inIos ? (").length - 1, 2, "패스·스타트팩 둘 다 아이폰 안내");
+    // 패스·스타트팩·크레딧 셋 다 아이폰 갈래 — 애플 결제 단추(2026-12-14 저녁, 모양은 app-store.guard 가 지킨다)
+    assert.equal(plans.split(") : inIos ? (").length - 1, 3, "패스·스타트팩·크레딧 셋 다 아이폰 갈래");
     const checkout = readFileSync(new URL("../components/pay/CheckoutDemo.tsx", import.meta.url), "utf8");
     assert.ok(checkout.includes('const inApp = shell !== "web";'));
     const billing = readFileSync(new URL("../components/pay/BillingDemo.tsx", import.meta.url), "utf8");

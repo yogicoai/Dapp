@@ -21,11 +21,12 @@ export const CREDITS_CHANGED_EVENT = "maeum:credits-changed";
 /** 기다리는 가장 긴 시간 — 넘으면 동기화를 기다리지 않고 지금 기록으로 그린다(동기화는 뒤에서 마저 끝난다) */
 export const SETTLE_MAX_MS = 2500;
 
-let runSync: (() => Promise<void>) | null = null;
+/** 동기화 함수들 — 구글(lib/google-play-client)·애플(lib/app-store-client, 2026-12-14)이 하나씩 불러 둔다 */
+const runSyncs = new Set<() => Promise<void>>();
 
-/** lib/google-play-client 가 불러 둔다(동기화 함수) */
+/** lib/google-play-client · lib/app-store-client 가 불러 둔다(동기화 함수) */
 export function registerPlaySync(fn: () => Promise<void>): void {
-  runSync = fn;
+  runSyncs.add(fn);
 }
 
 /** 이 기기에서 구글 결제가 확인된 회원 — 결제 직후·동기화가 구독/스타트팩을 찾았을 때 */
@@ -47,10 +48,10 @@ export function isPlayBuyer(uid: string): boolean {
 
 /** 구글로 산 회원이면 동기화(10분에 한 번 · 알던 만료가 지났으면 바로)를 부르고 끝나기를 기다린다 — 길어야 maxMs */
 export async function settlePlaySync(uid: string, maxMs = SETTLE_MAX_MS): Promise<void> {
-  if (typeof window === "undefined" || !runSync || !isPlayBuyer(uid)) return;
+  if (typeof window === "undefined" || runSyncs.size === 0 || !isPlayBuyer(uid)) return;
   let timer: ReturnType<typeof setTimeout> | undefined;
   await Promise.race([
-    runSync().catch(() => {}),
+    Promise.all([...runSyncs].map((run) => run().catch(() => {}))),
     new Promise<void>((resolve) => {
       timer = setTimeout(resolve, maxMs);
     }),

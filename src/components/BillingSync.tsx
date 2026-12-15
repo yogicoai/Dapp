@@ -7,12 +7,17 @@
  */
 import { usePathname } from "next/navigation";
 import { useEffect } from "react";
+import { listenAppleUpdates, syncAppleSoon } from "@/lib/app-store-client";
 import { syncPlaySoon } from "@/lib/google-play-client";
 
+/** 애플 결제(아이폰 앱, 2026-12-14)도 같은 때 맞춘다 — 아이폰에서 산 회원이 웹·안드로이드로 와도 갱신이 들어오게 */
 export function BillingSync() {
   const pathname = usePathname();
   useEffect(() => {
     void syncPlaySoon();
+    void syncAppleSoon();
   }, [pathname]);
+  // 아이폰 앱이 '거래가 적혔다'고 알리면 곧바로 반영(앱 밖에서는 아무것도 안 한다)
+  useEffect(() => listenAppleUpdates(), []);
   return null;
 }

@@ -222,10 +222,13 @@ Content-Type: application/json
 
 서버(Windows)가 지키는 것 — 참고:
 
-- 애플 공식 라이브러리(`@apple/app-store-server-library`)로 서명을 확인합니다(번들 ID `kr.yogico.voicestory`).
+- 애플 서명은 서버가 직접 확인합니다(`src/lib/apple-jws.ts`, node:crypto — 외부 라이브러리 없음). JWS 머리(`x5c`)의 인증서 세 장(잎·중간·뿌리)이 차례로 이어지고, 뿌리가 애플 루트 G3(지문 고정)이며, 잎·중간에 애플 표시(OID)가 있고, 서명한 날(`signedDate`)에 세 장 모두 유효하고, ES256 서명이 맞아야 합니다. 그다음 번들 ID `kr.yogico.voicestory` 를 봅니다.
+- verify 는 **적기만** 합니다. 가족 패스·스타트팩·크레딧은 웹이 회원 로그인으로 `/api/billing/apple/sync` 를 부를 때 들어갑니다(앱이 `purchase` 의 `ok`·`purchaseUpdated` 를 알리면 웹이 바로 부릅니다). 그래서 앱 쪽 요청을 꾸며도 남의 계정에 이용권을 줄 수 없습니다.
 - 환경: Production·Sandbox(TestFlight·심사)는 받고, Sandbox 는 시험 결제로 표시합니다. Xcode(로컬 .storekit 시험)는 반영하지 않고 `{ "ok": false, "finish": true, "code": "xcode" }`.
 - 같은 거래를 여러 번 보내도 한 번만 반영합니다(이미 반영했으면 `ok: true, finish: true`).
-- 거래에 `appAccountToken` 이 없으면(앱 밖에서 다시 구독한 경우 등) 같은 원거래(`originalTransactionId`)로 이미 이어진 회원 → 없으면 body 의 `appAccountToken` 순서로 찾습니다.
+- 주인(회원) 찾기: 같은 원거래(`originalTransactionId`)에 이미 이어진 회원 → 거래 안의 `appAccountToken`(그 회원이 있으면) → body 의 `appAccountToken`(지금 로그인한 회원 — 거래에 없거나 그 회원이 탈퇴한 경우) 순서. 처음 이어진 회원이 주인이고, 다른 계정에서 구입 복원을 해도 바뀌지 않습니다.
+- 주인이 body 의 회원과 다르면(다른 회원 계정으로 산 것) 적기는 하고 `{ "ok": false, "finish": true, "code": "other-owner" }` 로 답합니다 — 앱은 끝내고 웹에 `error: "other-owner"` 를 알립니다(웹이 '그 계정으로 로그인하면 그대로 써요').
+- `code` 와 `finish` 짝: `invalid`(서명·모양이 틀림) · `product`(서버가 아직 모르는 상품) · `not-ready`(SQL·열쇠 준비 전) · `db`(그 밖의 DB 오류)는 `finish: false`(앱이 다음에 다시 보냄), `xcode` · `bundle`(다른 앱의 거래) · `other-owner` 는 `finish: true`.
 - 갱신·환불·해지는 App Store 서버 알림 V2(`https://www.familitale.com/api/billing/apple/notifications`)로도 받습니다.
 
 ### 3-6. 구독 관리 (`manageSubscriptions`)

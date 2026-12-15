@@ -121,7 +121,7 @@ export function CheckoutDemo({
   // ← 는 뒤로(요금제·내 결제·구독 등 온 곳으로). push 로 /plans 를 쌓으면 /plans 의 ← 가 여기로 되돌아와 맴돈다.
   const goBack = useGoBack("/plans");
   // 안드로이드 앱 안에서는 웹 결제(시연·KG)를 열지 않는다 — 구글 플레이 정책(lib/app-shell)
-  // 아이폰 앱 안(2026-12-14)도 웹 결제를 열지 않는다 — 애플 결제 전까지는 요금제 화면 안내로
+  // 아이폰 앱 안(2026-12-14)도 웹 결제를 열지 않는다 — 애플 결제(App Store) 단추는 요금제 화면에 있다
   const shell = useAppShell();
   const inApp = shell !== "web";
 
@@ -171,7 +171,7 @@ export function CheckoutDemo({
           title="요금제 화면에서 결제할 수 있어요"
           body={
             shell === "ios"
-              ? "아이폰 앱 결제는 곧 열려요. 요금제 화면에서 구성과 가격을 볼 수 있어요."
+              ? "가족 패스·스타트팩·크레딧은 요금제 화면의 단추로 App Store 에서 바로 살 수 있어요."
               : "가족 패스·스타트팩·크레딧은 요금제 화면의 단추로 구글 플레이에서 바로 살 수 있어요."
           }
         >

@@ -192,7 +192,11 @@ describe("B4 요금제 화면은 앱 안에서만 구글 결제 단추를 그린
   });
   it("크레딧 사기도 앱 안에서만 — 웹은 값과 앱 안내만", () => {
     assert.equal([...plans.matchAll(/<GooglePlayCredits\b/g)].length, 1);
-    assert.match(plans, /\{inApp \? \(\s*<GooglePlayCredits packs=\{offer\.creditPacks\} \/>\s*\) : \(/);
+    // 아이폰 앱 안(2026-12-14)은 애플 결제 갈래(app-store.guard 가 지킨다) — 그 뒤가 웹
+    assert.match(
+      plans,
+      /\{inApp \? \(\s*<GooglePlayCredits packs=\{offer\.creditPacks\} \/>\s*\) : (?:inIos \? \(\s*<AppleCredits packs=\{offer\.creditPacks\} \/>\s*\) : )?\(/,
+    );
   });
   it("GooglePlayBuy 는 구독 둘·스타트팩만 — 크레딧은 GooglePlayCredits 가 순서로 고른다", () => {
     const ids = [...plans.matchAll(/product=(?:\{[^}]*\}|"[^"]*")/g)].map((m) => m[0]).join(" ");

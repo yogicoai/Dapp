@@ -17,6 +17,14 @@ import { PAY_DEMO, checkoutHref } from "@/lib/pay-demo";
 import { useAppShell } from "@/lib/app-shell-client";
 import { GooglePlayBuy } from "@/components/billing/GooglePlayBuy";
 import { CreditBalance, GooglePlayCredits } from "@/components/billing/GooglePlayCredits";
+import {
+  AppleBuy,
+  AppleCredits,
+  AppleRestore,
+  AppleSubscriptionInfo,
+  appleWon,
+  useApplePrices,
+} from "@/components/billing/AppleBuy";
 import { PLAY_STORE_APP_URL } from "@/lib/google-play-products";
 import {
   CREDIT_USE_LABEL,
@@ -62,7 +70,7 @@ export function PlansView({ offer = DEFAULT_OFFER_VIEW, siteInfo }: { offer?: Of
   const [period, setPeriod] = useState<Period>("monthly");
   // 안드로이드 앱 안에서는 웹 결제(시연·KG)로 데려가지 않는다 — 구글 플레이 정책(lib/app-shell).
   // 앱 안의 결제 단추는 구글 플레이 결제(components/billing/GooglePlayBuy, 2026-11-26) — 결제 다리가 없는 옛 앱이면 지금처럼 잠긴다.
-  // 아이폰 앱 안(2026-12-14)도 웹 결제·플레이 스토어로 데려가지 않는다 — 애플 결제가 붙기 전까지는 안내 한 줄만(애플 3.1.1)
+  // 아이폰 앱 안(2026-12-14)도 웹 결제·플레이 스토어로 데려가지 않는다 — 애플 결제 단추(components/billing/AppleBuy, 애플 3.1.1)
   const shell = useAppShell();
   const inApp = shell === "android";
   const inIos = shell === "ios";
@@ -72,6 +80,20 @@ export function PlansView({ offer = DEFAULT_OFFER_VIEW, siteInfo }: { offer?: Of
   const plan = plans[period];
   const pct = yearlyDiscountPct(plans);
   const free = freeFeatures(offer);
+  // 아이폰 앱 안의 값 글은 애플 결제 창과 같은 값(displayPrice)으로 — 어긋나면 심사에서 걸린다(docs/ios-bridge.md 3-1).
+  // 할인율·월 환산은 관리실 값으로 셈하므로, 애플 값이 관리실 값과 같을 때만 보인다.
+  const applePrices = useApplePrices(inIos);
+  const passId = (p: Period) => (p === "yearly" ? "family_pass_yearly" : "family_pass");
+  const appleText = (id: string) => (inIos ? applePrices?.[id] : undefined);
+  const periodPrice = (p: Period) => {
+    const t = appleText(passId(p));
+    return t ? `${p === "monthly" ? "월" : "연"} ${t}` : priceLabel(plans[p]);
+  };
+  const derivedOk =
+    !inIos ||
+    (applePrices !== null &&
+      appleWon(applePrices.family_pass) === plans.monthly.priceWon &&
+      appleWon(applePrices.family_pass_yearly) === plans.yearly.priceWon);
 
   return (
     <PayShell>
@@ -116,7 +138,7 @@ export function PlansView({ offer = DEFAULT_OFFER_VIEW, siteInfo }: { offer?: Of
                 onChange={() => setPeriod(id)}
                 className="sr-only"
               />
-              {id === "yearly" && pct > 0 && (
+              {id === "yearly" && pct > 0 && derivedOk && (
                 <span
                   className="absolute -top-2.5 right-2 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-extrabold text-white shadow-sm"
                   style={{ background: colors.accentDark }}
@@ -126,7 +148,7 @@ export function PlansView({ offer = DEFAULT_OFFER_VIEW, siteInfo }: { offer?: Of
               )}
               <span className="whitespace-nowrap text-[15px] font-extrabold">{id === "monthly" ? "매달 결제" : "1년 한 번에"}</span>
               <span className={`whitespace-nowrap text-[13px] font-bold ${on ? "text-white/90" : "text-neutral-600"}`}>
-                {priceLabel(plans[id])}
+                {periodPrice(id)}
               </span>
             </label>
           );
@@ -152,9 +174,9 @@ export function PlansView({ offer = DEFAULT_OFFER_VIEW, siteInfo }: { offer?: Of
           {/* 연간은 총액을 크게, 월 환산은 작게 — 월 값만 크게 보이면 총액을 숨기는 모양이 된다. */}
           <div aria-live="polite">
             <p className="mt-0.5 text-[28px] font-extrabold leading-tight" style={{ color: colors.accentDark }}>
-              {priceLabel(plan)}
+              {periodPrice(period)}
             </p>
-            {period === "yearly" && (
+            {period === "yearly" && derivedOk && (
               <p className="text-[13px] font-bold text-neutral-600">
                 월 {won(monthlyEquivalent(plan))}꼴{pct > 0 ? ` · ${pct}% 할인` : ""}
               </p>
@@ -177,9 +199,19 @@ export function PlansView({ offer = DEFAULT_OFFER_VIEW, siteInfo }: { offer?: Of
               />
             </div>
           ) : inIos ? (
-            <p id="pass-soon" className="mt-5 break-keep text-center text-xs font-semibold leading-relaxed text-neutral-500">
-              아이폰 앱 결제는 곧 열려요. 이미 산 패스·크레딧은 같은 계정이면 그대로 써요.
-            </p>
+            <div className="mt-5">
+              {/* 고른 주기의 구독 상품 — 애플 결제(StoreKit 2). 구독 안내·약관 링크(3.1.2)와 구입 복원(3.1.1)을 단추 바로 아래에 */}
+              <AppleBuy
+                key={period}
+                product={passId(period)}
+                label="가족 패스 시작하기"
+                noteId="pass-soon"
+              />
+              <AppleSubscriptionInfo />
+              <div className="mt-2">
+                <AppleRestore />
+              </div>
+            </div>
           ) : (
             <>
               <div className="mt-5">
@@ -215,7 +247,11 @@ export function PlansView({ offer = DEFAULT_OFFER_VIEW, siteInfo }: { offer?: Of
       <Card labelledBy="starter-title">
         <CardTitle
           id="starter-title"
-          right={<span className="text-[17px] font-extrabold text-neutral-800">{won(offer.plans.starter.priceWon)}</span>}
+          right={
+            <span className="text-[17px] font-extrabold text-neutral-800">
+              {appleText("starter_pack") ?? won(offer.plans.starter.priceWon)}
+            </span>
+          }
         >
           스타트팩
         </CardTitle>
@@ -233,9 +269,9 @@ export function PlansView({ offer = DEFAULT_OFFER_VIEW, siteInfo }: { offer?: Of
             />
           </div>
         ) : inIos ? (
-          <p id="starter-soon" className="mt-5 break-keep text-center text-xs font-semibold leading-relaxed text-neutral-500">
-            아이폰 앱 결제는 곧 열려요. 이미 산 패스·크레딧은 같은 계정이면 그대로 써요.
-          </p>
+          <div className="mt-5">
+            <AppleBuy product="starter_pack" label="스타트팩으로 시작하기" noteId="starter-soon" />
+          </div>
         ) : (
           <>
             <div className="mt-5">
@@ -285,6 +321,8 @@ export function PlansView({ offer = DEFAULT_OFFER_VIEW, siteInfo }: { offer?: Of
         <CreditBalance className="mb-3" />
         {inApp ? (
           <GooglePlayCredits packs={offer.creditPacks} />
+        ) : inIos ? (
+          <AppleCredits packs={offer.creditPacks} />
         ) : (
           <ul className="flex flex-col gap-2">
             {offer.creditPacks.map((p) => {
@@ -334,10 +372,10 @@ export function PlansView({ offer = DEFAULT_OFFER_VIEW, siteInfo }: { offer?: Of
           {inApp
             ? "산 크레딧은 같은 계정이면 웹사이트에서도 써요."
             : inIos
-              ? "아이폰 앱 결제는 곧 열려요. 이미 산 패스·크레딧은 같은 계정이면 그대로 써요."
-            : !demoPay
-              ? "크레딧은 안드로이드 앱에서 살 수 있어요. 산 크레딧은 같은 계정으로 이 웹사이트에서도 그대로 써요."
-              : "묶음을 누르면 결제하기로 가요."}
+              ? "산 크레딧은 같은 계정이면 다른 기기에서도 그대로 써요."
+              : !demoPay
+                ? "크레딧은 안드로이드 앱에서 살 수 있어요. 산 크레딧은 같은 계정으로 이 웹사이트에서도 그대로 써요."
+                : "묶음을 누르면 결제하기로 가요."}
         </p>
         {shell === "web" && !demoPay && (
           <div className="mt-4">
