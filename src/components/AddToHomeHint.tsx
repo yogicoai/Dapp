@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useAppShell } from "@/lib/app-shell-client";
 import { homeHintSeen, markHomeHintSeen } from "@/lib/prefs";
 
 /**
@@ -15,11 +16,14 @@ import { homeHintSeen, markHomeHintSeen } from "@/lib/prefs";
  *  · 아이폰이 아닐 때 — 안드로이드·아이패드·데스크톱은 전체화면 버튼이 그냥 된다.
  *  · 이미 홈 화면 앱으로 열었을 때 — 할 일이 끝났는데 또 권하면 성가시다.
  *  · 한 번 본 뒤 — 매번 뜨는 안내가 제일 싫다.
+ *  · 아이폰·안드로이드 앱 안일 때 — 이미 앱이다(2026-12-15 아이폰 앱에서 떠서 막음).
  */
 export function AddToHomeHint() {
   const [show, setShow] = useState(false);
+  const shell = useAppShell();
 
   useEffect(() => {
+    if (shell !== "web") return;
     if (homeHintSeen()) return;
 
     const ua = navigator.userAgent;
@@ -37,9 +41,9 @@ export function AddToHomeHint() {
     // 첫 화면이 뜨자마자 덮으면 책장을 못 본다 — 잠깐 두고 올라온다.
     const t = setTimeout(() => setShow(true), 2500);
     return () => clearTimeout(t);
-  }, []);
+  }, [shell]);
 
-  if (!show) return null;
+  if (!show || shell !== "web") return null;
 
   const close = () => {
     setShow(false);

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useAppShell } from "@/lib/app-shell-client";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { CoinIcon, useCreditsLeft } from "@/components/billing/MyBalance";
@@ -218,6 +219,8 @@ export default function SettingsPage() {
   const pricing = usePricing();
   const { theme } = useTheme();
   const { accent } = theme.colors;
+  // 결제 안내 한 줄 — 웹은 "안드로이드 앱에서", 앱 안(안드로이드·아이폰)은 "위 요금제에서"(2026-12-15 아이폰에 안드로이드 문구가 떠서)
+  const payShell = useAppShell();
 
   // 설정값은 서버 렌더 중 localStorage에서 읽지 않는다. 마운트 후 불러와야
   // 저장된 값이 있는 브라우저에서도 서버 HTML과 첫 클라이언트 렌더가 같다.
@@ -862,7 +865,9 @@ export default function SettingsPage() {
               </Link>
             </div>
             <p className="-mt-1 text-[11px] font-medium text-neutral-500">
-              결제는 안드로이드 앱의 &apos;요금제&apos;에서 할 수 있어요. 산 것은 웹에서도 그대로 써요.
+              {payShell === "web"
+                ? "결제는 안드로이드 앱의 '요금제'에서 할 수 있어요. 산 것은 웹에서도 그대로 써요."
+                : "결제는 위 '요금제'에서 할 수 있어요. 산 것은 웹에서도 그대로 써요."}
             </p>
           </section>
 
