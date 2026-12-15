@@ -428,7 +428,12 @@ export function PlansView({ offer = DEFAULT_OFFER_VIEW, siteInfo }: { offer?: Of
       <Card id="refund" labelledBy="refund-title" className="scroll-mt-16">
         <CardTitle id="refund-title">환불 안내 (요약)</CardTitle>
         <ul className="flex flex-col gap-1.5">
-          {REFUND_SUMMARY.map((t) => (
+          {[
+            ...REFUND_SUMMARY.slice(0, -1),
+            inIos
+              ? "App Store로 결제했다면 해지는 아이폰 설정 › Apple ID › 구독에서, 환불 요청은 Apple(reportaproblem.apple.com)에서 해요. 회원 탈퇴나 앱 삭제로는 해지되지 않아요."
+              : REFUND_SUMMARY[REFUND_SUMMARY.length - 1],
+          ].map((t) => (
             <li key={t} className="flex gap-2 break-keep text-[13px] font-medium leading-relaxed text-neutral-700">
               <span aria-hidden className="shrink-0 text-neutral-400">
                 ·
