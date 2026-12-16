@@ -4,21 +4,29 @@
  * 결제 한 건 서랍(560px, 폰에서는 전체 화면) — 주문번호 · 금액 · 환불 가능액 · 결제 키 · 시각 · 회원 · 구독 ·
  * 영수증 · 실패 사유 · 환불 목록 · 결제사 원문, 그리고 [환불 요청 기록].
  *
+ * 앱 스토어 결제(구글 플레이 · App Store)는 관리실이 환불하지 못한다(2026-12-16) — 단추 대신 어디서 환불하는지
+ * 안내(STORE_REFUND_HELP)를 보이고, '남은 환불 가능액' 칸은 '환불하는 곳'으로, '결제 키'는 그 스토어의 번호 이름으로 바꿔 보인다.
+ *
  * 실제 줄은 GET /api/admin/billing/payment 로 읽는다(결제 키·원문은 목록에 없고 여기서만 온다).
  * 시연 줄은 시연 모듈의 상세를 그대로 쓴다 — 서버를 부르지 않고, 단추는 꺼 둔다.
  * 결제사 원문은 <pre> 안의 글자로만 넣는다(HTML 로 넣지 않는다). 영수증은 https 주소일 때만 링크.
  */
 import { useState } from "react";
 import {
+  STORE_REFUND_HELP,
+  STORE_REFUND_PLACE,
   canRequestRefund,
   isSafeReceiptUrl,
   jumpPatch,
   maskKey,
+  payChannelLabel,
+  paymentKeyLabel,
   paymentStatusMeta,
   planLabel,
   rawPreview,
   refundStatusMeta,
   refundableAmount,
+  storeChannel,
   type PaymentDetailResponse,
   type PgPaymentDetail,
 } from "@/lib/admin-billing";
@@ -58,6 +66,9 @@ export function PaymentDrawer({
   const detail: PgPaymentDetail | null = nav.demo ? demoDetail : (q.data?.payment ?? null);
   const notReady = !nav.demo && q.data?.schemaReady === false;
   const allowRefund = detail ? canRequestRefund(detail, detail.refunds) : false;
+  // 스토어 결제 — 아직 환불할 돈이 남아 있을 때만 '어디서 환불하나'를 단추 자리에 보인다.
+  const store = detail && !detail.demo ? storeChannel(detail) : null;
+  const storeHelp = store && detail && refundableAmount(detail, detail.refunds) > 0 ? STORE_REFUND_HELP[store] : null;
 
   let footer = null;
   if (detail?.demo) {
@@ -66,6 +77,8 @@ export function PaymentDrawer({
         환불 요청 기록
       </Button>
     );
+  } else if (storeHelp) {
+    footer = <p className="min-w-0 flex-1 break-keep text-[13px] font-medium leading-relaxed text-[#4e5968]">{storeHelp}</p>;
   } else if (allowRefund) {
     footer = (
       <Button tone="primary" onClick={() => setAsking(true)}>
@@ -118,6 +131,7 @@ function PaymentBody({ detail, nav }: { detail: PgPaymentDetail; nav: BillingNav
   const pending = detail.refunds.filter((r) => r.status === "requested").reduce((s, r) => s + r.amount, 0);
   const receipt = isSafeReceiptUrl(detail.receiptUrl) ? detail.receiptUrl : null;
   const raw = rawPreview(detail.raw);
+  const store = detail.demo ? null : storeChannel(detail);
 
   return (
     <>
@@ -145,17 +159,22 @@ function PaymentBody({ detail, nav }: { detail: PgPaymentDetail; nav: BillingNav
             ],
             ["회원", <MemberCell key="m" owner={detail.owner} username={detail.ownerUsername} demo={detail.demo} />],
             ["환불된 금액", <Won key="r" value={detail.refundedAmount} muted={detail.refundedAmount === 0} />],
+            store
+              ? ["환불하는 곳", STORE_REFUND_PLACE[store]]
+              : [
+                  "남은 환불 가능액",
+                  <span key="l">
+                    <Won value={left} muted={left === 0} />
+                    {pending > 0 ? <span className="block text-[12px] text-[#8b95a1]">처리 기다리는 요청 {formatWon(pending)} 뺀 값</span> : null}
+                  </span>,
+                ],
+            ["결제수단", payChannelLabel(detail.method)],
             [
-              "남은 환불 가능액",
-              <span key="l">
-                <Won value={left} muted={left === 0} />
-                {pending > 0 ? <span className="block text-[12px] text-[#8b95a1]">처리 기다리는 요청 {formatWon(pending)} 뺀 값</span> : null}
-              </span>,
+              "결제사",
+              store ? payChannelLabel(detail.pg) : detail.pg ? <span key="pg" className="font-mono text-[13px]">{detail.pg}</span> : "–",
             ],
-            ["결제수단", detail.method ?? "–"],
-            ["결제사", detail.pg ? <span key="pg" className="font-mono text-[13px]">{detail.pg}</span> : "–"],
             [
-              "결제 키",
+              paymentKeyLabel(store),
               detail.pgPaymentKey ? (
                 <span key="k" className="inline-flex flex-wrap items-center gap-1">
                   <span className="font-mono text-[13px]">{maskKey(detail.pgPaymentKey)}</span>

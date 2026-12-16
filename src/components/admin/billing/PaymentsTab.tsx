@@ -18,6 +18,7 @@ import {
   filterBillingRows,
   hasBillingFilter,
   isDemoId,
+  payChannelLabel,
   paymentStatusMeta,
   planLabel,
   readBillingFilter,
@@ -61,7 +62,7 @@ const COLUMNS: Column<PgPayment>[] = [
   { key: "member", header: "회원", cell: (r) => <MemberCell owner={r.owner} username={r.ownerUsername} demo={r.demo} link={false} />, mobile: "title" },
   { key: "product", header: "상품", cell: (r) => planLabel(r.product), mobile: "meta" },
   { key: "amount", header: "금액", cell: (r) => <Won value={r.amount} />, align: "right", mobile: "meta" },
-  { key: "method", header: "결제수단", cell: (r) => r.method ?? "–", mobile: "hide" },
+  { key: "method", header: "결제수단", cell: (r) => payChannelLabel(r.method), mobile: "hide" },
   {
     key: "status",
     header: "상태",

@@ -18,6 +18,8 @@ import {
   PAYMENT_STATUS_CHIPS,
   REFUND_STATUSES,
   REFUND_STATUS_CHIPS,
+  STORE_REFUND_HELP,
+  STORE_REFUND_PLACE,
   SUBSCRIPTION_STATUSES,
   SUBSCRIPTION_STATUS_CHIPS,
   billingListPath,
@@ -42,6 +44,8 @@ import {
   parseRefundRequest,
   parseRefundWithdraw,
   parseWonInput,
+  payChannelLabel,
+  paymentKeyLabel,
   paymentStatusMeta,
   planLabel,
   rawPreview,
@@ -49,6 +53,7 @@ import {
   refundStatusMeta,
   refundableAmount,
   statusCounts,
+  storeChannel,
   subscriptionStatusMeta,
   summarizePayments,
   toBillingList,
@@ -306,6 +311,12 @@ describe("환불 가능액 · 단추", () => {
     assert.equal(canRequestRefund(payment({ status: "refunded", refundedAmount: 12_900 }), []), false);
     assert.equal(canRequestRefund(payment(), [{ amount: 12_900, status: "requested" }]), false);
   });
+  it("canRequestRefund: 앱 스토어 결제(구글 플레이·App Store)는 거짓 — 환불은 스토어가 한다", () => {
+    assert.equal(canRequestRefund(payment({ method: "google_play", pg: "google_play" }), []), false);
+    assert.equal(canRequestRefund(payment({ method: "app_store", pg: "app_store" }), []), false);
+    assert.equal(canRequestRefund(payment({ method: null, pg: "app_store" }), []), false, "결제사만 있어도 스토어");
+    assert.equal(canRequestRefund(payment({ method: "카드", pg: "tosspayments" }), []), true, "웹 결제사는 그대로");
+  });
   it("canWithdrawRefund: 요청됨인 실제 줄만", () => {
     assert.equal(canWithdrawRefund({ id: UUID, status: "requested" }), true);
     assert.equal(canWithdrawRefund({ id: UUID, status: "done" }), false);
@@ -518,6 +529,46 @@ describe("CSV", () => {
   it("파일 이름: 한국 날짜 · 시연은 '시연-'", () => {
     assert.equal(csvFilename("payments", false, Date.parse("2026-09-30T15:30:00Z")), "payments-20261001.csv");
     assert.equal(csvFilename("refunds", true, NOW), "시연-refunds-20260930.csv");
+  });
+});
+
+describe("앱 스토어 결제 — 경로 이름·환불 안내(2026-12-16)", () => {
+  it("storeChannel: 결제사를 먼저, 없으면 결제수단을 본다 · 웹 결제사·빈 값은 null", () => {
+    assert.equal(storeChannel({ pg: "google_play", method: "google_play" }), "google_play");
+    assert.equal(storeChannel({ pg: "app_store", method: "app_store" }), "app_store");
+    assert.equal(storeChannel({ pg: null, method: "app_store" }), "app_store");
+    assert.equal(storeChannel({ pg: "tosspayments", method: "카드" }), null);
+    assert.equal(storeChannel({ pg: null, method: null }), null);
+    assert.equal(storeChannel({}), null);
+  });
+  it("payChannelLabel: 스토어 코드만 이름으로, 모르는 값은 그대로, 빈 값은 –", () => {
+    assert.equal(payChannelLabel("google_play"), "구글 플레이");
+    assert.equal(payChannelLabel("app_store"), "App Store");
+    assert.equal(payChannelLabel("카드"), "카드");
+    assert.equal(payChannelLabel("tosspayments"), "tosspayments");
+    assert.equal(payChannelLabel(null), "–");
+    assert.equal(payChannelLabel(""), "–");
+  });
+  it("paymentKeyLabel · 환불하는 곳 · 안내 — 두 스토어 모두 있다", () => {
+    assert.equal(paymentKeyLabel("google_play"), "구글 주문 번호");
+    assert.equal(paymentKeyLabel("app_store"), "애플 거래 번호");
+    assert.equal(paymentKeyLabel(null), "결제 키");
+    assert.match(STORE_REFUND_PLACE.google_play, /Play Console/);
+    assert.match(STORE_REFUND_PLACE.app_store, /애플/);
+    assert.match(STORE_REFUND_HELP.google_play, /Play Console/);
+    assert.match(STORE_REFUND_HELP.google_play, /구글 주문 번호/, "서랍의 번호 칸 이름과 같은 말");
+    assert.match(STORE_REFUND_HELP.app_store, /reportaproblem\.apple\.com/);
+  });
+  it("결제 CSV 의 결제수단·결제사도 이름으로", () => {
+    const csv = toCsv([payment({ method: "app_store", pg: "app_store" })], PAYMENT_CSV);
+    assert.match(csv, /App Store,App Store/);
+    assert.doesNotMatch(csv, /app_store/);
+  });
+  it("SQL 이 적는 결제사 값이 이 이름표와 같다(구글·애플 apply 함수)", () => {
+    const google = readRoot("supabase-google-play.sql") + readRoot("supabase-credit-packs.sql");
+    const apple = readRoot("supabase-app-store.sql");
+    assert.match(google, /'paid', 'google_play', 'google_play'/, "구글: status, method, pg 순서");
+    assert.match(apple, /'paid', 'app_store', 'app_store'/, "애플: status, method, pg 순서");
   });
 });
 

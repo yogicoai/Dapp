@@ -361,9 +361,68 @@ export function refundableAmount(
   return Math.max(0, Math.floor(p.amount - p.refundedAmount - pending));
 }
 
-/** [환불 요청 기록] 단추를 보일까 — 시연 줄은 늘 아니다(눌러도 아무 일도 일어나면 안 된다). */
-export function canRequestRefund(p: Pick<PgPayment, "id" | "amount" | "refundedAmount" | "status" | "demo">, refunds: readonly Pick<PgRefund, "amount" | "status">[]): boolean {
+/* ── 앱 스토어 결제(구글 플레이 · App Store) ─────────────────────────── */
+
+/**
+ * 앱 안 결제가 적는 결제사 값 — SQL google_play_apply_* · app_store_apply_* 가 method·pg 에 같은 값을 넣는다
+ * (supabase-google-play.sql · supabase-credit-packs.sql · supabase-app-store.sql). 웹 결제사(KG 등)는 여기 없다.
+ */
+export type StoreChannel = "google_play" | "app_store";
+
+const STORE_LABEL: Readonly<Record<StoreChannel, string>> = { google_play: "구글 플레이", app_store: "App Store" };
+
+function isStoreCode(v: unknown): v is StoreChannel {
+  return v === "google_play" || v === "app_store";
+}
+
+/** 이 결제가 앱 스토어로 들어왔나 — 결제사(pg)를 먼저, 없으면 결제수단(method)을 본다. 아니면 null. */
+export function storeChannel(p: Partial<Pick<PgPayment, "pg" | "method">>): StoreChannel | null {
+  if (isStoreCode(p.pg)) return p.pg;
+  if (isStoreCode(p.method)) return p.method;
+  return null;
+}
+
+/** 결제수단·결제사 칸 글자 — 스토어 코드만 이름으로 바꾸고, 모르는 값은 그대로 둔다(없는 이름을 지어내지 않는다). */
+export function payChannelLabel(v: string | null | undefined): string {
+  if (isStoreCode(v)) return STORE_LABEL[v];
+  return v || "–";
+}
+
+/** 스토어 결제 서랍의 '환불하는 곳' 칸 — 관리실은 스토어 결제를 환불하지 못한다. */
+export const STORE_REFUND_PLACE: Readonly<Record<StoreChannel, string>> = {
+  google_play: "Google Play Console",
+  app_store: "애플(고객이 직접 요청)",
+};
+
+/**
+ * 스토어 결제 서랍 아래 안내 — [환불 요청 기록] 단추 자리에 보인다.
+ * 구글: 우리가 Play Console 주문 관리에서 환불한다. 지금은 환불해도 이 목록의 상태가 저절로 바뀌지 않는다.
+ * 애플: 개발자는 환불할 수 없다 — 고객이 애플에 요청하고, 애플이 환불하면 그 회원이 앱·웹을 다시 열 때(동기화) '전액 환불'로 바뀐다.
+ */
+export const STORE_REFUND_HELP: Readonly<Record<StoreChannel, string>> = {
+  google_play:
+    "구글 플레이 결제는 Google Play Console › 주문 관리에서 환불해요. 위 '구글 주문 번호'로 찾으면 돼요. 환불해도 이 화면의 상태는 아직 저절로 바뀌지 않아요.",
+  app_store:
+    "App Store 결제는 우리가 환불할 수 없어요. 고객이 애플(reportaproblem.apple.com)에 직접 요청하고, 애플이 환불하면 그 회원이 앱이나 웹을 다시 열 때 여기 '전액 환불'로 바뀌어요.",
+};
+
+/** 결제 서랍의 '결제 키' 칸 이름 — 스토어 결제는 그 스토어에서 찾을 때 쓰는 번호다. */
+export function paymentKeyLabel(ch: StoreChannel | null): string {
+  if (ch === "google_play") return "구글 주문 번호";
+  if (ch === "app_store") return "애플 거래 번호";
+  return "결제 키";
+}
+
+/**
+ * [환불 요청 기록] 단추를 보일까 — 시연 줄은 늘 아니다(눌러도 아무 일도 일어나면 안 된다).
+ * 앱 스토어 결제도 아니다 — 환불은 스토어가 하고, 여기 적은 요청은 아무도 처리하지 않는다(STORE_REFUND_HELP 를 대신 보인다).
+ */
+export function canRequestRefund(
+  p: Pick<PgPayment, "id" | "amount" | "refundedAmount" | "status" | "demo"> & Partial<Pick<PgPayment, "pg" | "method">>,
+  refunds: readonly Pick<PgRefund, "amount" | "status">[],
+): boolean {
   if (p.demo || isDemoId(p.id)) return false;
+  if (storeChannel(p)) return false;
   return refundableAmount(p, refunds) > 0;
 }
 
@@ -640,8 +699,8 @@ export const PAYMENT_CSV: readonly CsvColumn<PgPayment>[] = [
   { header: "상품", value: (r) => planLabel(r.product) },
   { header: "금액(원)", value: (r) => r.amount },
   { header: "통화", value: (r) => r.currency },
-  { header: "결제수단", value: (r) => r.method },
-  { header: "결제사", value: (r) => r.pg },
+  { header: "결제수단", value: (r) => (r.method ? payChannelLabel(r.method) : null) },
+  { header: "결제사", value: (r) => (r.pg ? payChannelLabel(r.pg) : null) },
   { header: "상태", value: (r) => paymentStatusMeta(r.status).label },
   { header: "환불액(원)", value: (r) => r.refundedAmount },
   { header: "승인 시각(한국)", value: (r) => (r.approvedAt ? formatKstDateTime(r.approvedAt) : "") },

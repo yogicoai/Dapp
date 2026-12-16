@@ -24,13 +24,16 @@ import { creditsText, won } from "@/lib/plans";
 import { Banner, Button, Card, CardTitle, Chip, ErrorState, Skeleton, TimeText, useAdminQuery } from "@/components/admin/kit";
 import { GrantCreditDialog } from "./GrantCreditDialog";
 
-/** 구글 플레이로 산 크레딧 — 읽기만(더하고 빼는 것은 구매·사용·환불이 정한다). 산 적이 없으면 안 그린다. */
+/**
+ * 앱에서 산 크레딧(구글 플레이 · App Store 둘 다 같은 credit_lots 에 쌓인다 — 2026-12-16 이름을 '구글 플레이로 산'에서 바꿈)
+ * — 읽기만(더하고 빼는 것은 구매·사용·환불이 정한다). 산 적이 없으면 안 그린다.
+ */
 function BoughtCredits({ wallet }: { wallet: AdminWallet }) {
   if (wallet.lots.length === 0) return null;
   return (
     <div className="mt-4 rounded-xl bg-[#f9fafb] px-4 py-3.5">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-[13px] font-bold text-[#6b7684]">구글 플레이로 산 크레딧</span>
+        <span className="text-[13px] font-bold text-[#6b7684]">앱에서 산 크레딧</span>
         <span className="text-[17px] font-bold tabular-nums text-[#191f28]">
           {creditsText(wallet.left)} <span className="text-[13px] font-medium text-[#8b95a1]">남음</span>
         </span>
