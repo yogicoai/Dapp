@@ -20,6 +20,7 @@ import {
   REFUND_STATUS_CHIPS,
   STORE_REFUND_HELP,
   STORE_REFUND_PLACE,
+  SUBSCRIPTION_CSV,
   SUBSCRIPTION_STATUSES,
   SUBSCRIPTION_STATUS_CHIPS,
   billingListPath,
@@ -54,11 +55,14 @@ import {
   refundableAmount,
   statusCounts,
   storeChannel,
+  subscriptionAutoPayLabel,
+  subscriptionChannelLabel,
   subscriptionStatusMeta,
   summarizePayments,
   toBillingList,
   toCsv,
   type PgPayment,
+  type PgSubscription,
 } from "./admin-billing.ts";
 
 const ROOT = new URL("../../", import.meta.url);
@@ -412,6 +416,12 @@ describe("DB 줄 바꾸기", () => {
     assert.equal(s.cancelAtPeriodEnd, true);
     assert.ok(!JSON.stringify(s).includes("secret-ref"), "자동결제 키 이름이 새지 않는다");
   });
+  it("구독 줄: 결제 경로(24번 channel) — 스토어 두 값만 받고, 없거나 모르는 값은 null", () => {
+    assert.equal(mapSubscriptionRow({ id: UUID, channel: "google_play" }).channel, "google_play");
+    assert.equal(mapSubscriptionRow({ id: UUID, channel: "app_store" }).channel, "app_store");
+    assert.equal(mapSubscriptionRow({ id: UUID, channel: "tosspayments" }).channel, null);
+    assert.equal(mapSubscriptionRow({ id: UUID }).channel, null, "24번 전 DB");
+  });
   it("환불 줄", () => {
     const r = mapRefundRow({ id: UUID, payment_id: UUID2, order_id: "ORD-1", amount: 500, reason: "r", status: "requested", requested_at: "t" });
     assert.equal(r.paymentId, UUID2);
@@ -563,6 +573,34 @@ describe("앱 스토어 결제 — 경로 이름·환불 안내(2026-12-16)", ()
     const csv = toCsv([payment({ method: "app_store", pg: "app_store" })], PAYMENT_CSV);
     assert.match(csv, /App Store,App Store/);
     assert.doesNotMatch(csv, /app_store/);
+  });
+  it("구독 결제 경로·자동결제 칸 — 스토어 구독은 '스토어가 관리', 웹 결제사는 키 등록 여부", () => {
+    const sub = (p: Partial<PgSubscription>): PgSubscription => ({
+      id: UUID, owner: UUID2, ownerUsername: "alice", plan: "monthly", status: "active",
+      currentPeriodStart: null, currentPeriodEnd: null, nextBillingAt: null, cancelAtPeriodEnd: false,
+      cancelledAt: null, hasBillingKey: false, createdAt: "2026-12-16T00:00:00Z", ...p,
+    });
+    assert.equal(subscriptionChannelLabel(sub({ channel: "google_play" })), "구글 플레이");
+    assert.equal(subscriptionChannelLabel(sub({ channel: "app_store" })), "App Store");
+    assert.equal(subscriptionChannelLabel(sub({ channel: null })), "–");
+    assert.equal(subscriptionChannelLabel(sub({})), "–", "시연 줄·24번 전");
+    assert.equal(subscriptionAutoPayLabel(sub({ channel: "app_store" })), "스토어가 관리");
+    assert.equal(subscriptionAutoPayLabel(sub({ hasBillingKey: true })), "등록됨");
+    assert.equal(subscriptionAutoPayLabel(sub({})), "–");
+    assert.equal(subscriptionAutoPayLabel(sub({}), "없음"), "없음");
+    const csv = toCsv([sub({ channel: "google_play" })], SUBSCRIPTION_CSV);
+    assert.match(csv, /결제 경로/);
+    assert.match(csv, /구글 플레이/);
+    assert.match(csv, /스토어가 관리/);
+  });
+  it("24번 SQL — 구독 목록이 channel 을 돌려주고, 스토어 결제 환불 요청은 DB 도 막는다(두 SQL 파일)", () => {
+    for (const f of ["supabase-admin-console.sql", "supabase-setup.sql"]) {
+      const sql = readRoot(f).replace(/\r\n/g, "\n");
+      assert.match(sql, /drop function if exists public\.master_subscriptions_list\(text, text, uuid, integer\);/, f);
+      assert.match(sql, /has_billing_key {6}boolean,\n {2}channel {14}text,/, `${f}: 돌려주는 칸에 channel`);
+      assert.match(sql, /p\.pg in \('google_play', 'app_store'\)\s+order by p\.created_at desc/, `${f}: 결제 기록에서 경로를 읽는다`);
+      assert.match(sql, /if pay\.pg in \('google_play', 'app_store'\) then\s+raise exception '앱 스토어 결제는 관리실에서/, `${f}: 환불 요청 막기`);
+    }
   });
   it("SQL 이 적는 결제사 값이 이 이름표와 같다(구글·애플 apply 함수)", () => {
     const google = readRoot("supabase-google-play.sql") + readRoot("supabase-credit-packs.sql");

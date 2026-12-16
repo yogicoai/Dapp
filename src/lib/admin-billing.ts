@@ -79,6 +79,11 @@ export type PgSubscription = {
   cancelledAt: string | null;
   /** 자동결제 키가 등록됐나 — 키 이름(billing_key_ref)은 관리실에도 보내지 않는다. */
   hasBillingKey: boolean;
+  /**
+   * 앱 스토어 구독이면 그 스토어(24번 SQL master_subscriptions_list 의 channel — 그 구독의 결제 기록에 적힌 결제사), 아니면 null.
+   * 24번을 돌리기 전 DB·시연 줄에는 없다(null 과 같게 본다).
+   */
+  channel?: StoreChannel | null;
   createdAt: string;
   demo?: true;
 };
@@ -406,6 +411,20 @@ export const STORE_REFUND_HELP: Readonly<Record<StoreChannel, string>> = {
     "App Store 결제는 우리가 환불할 수 없어요. 고객이 애플(reportaproblem.apple.com)에 직접 요청하고, 애플이 환불하면 그 회원이 앱이나 웹을 다시 열 때 여기 '전액 환불'로 바뀌어요.",
 };
 
+/** 구독의 '결제 경로' 칸 — 스토어 구독만 이름이 있고, 나머지(웹 결제사·모름)는 –. */
+export function subscriptionChannelLabel(s: Pick<PgSubscription, "channel">): string {
+  return s.channel ? STORE_LABEL[s.channel] : "–";
+}
+
+/**
+ * 구독의 '자동결제' 칸 — 스토어 구독은 갱신을 스토어가 하니 우리 자동결제 키가 없다('–'로 보이면 끊긴 것처럼 읽힌다).
+ * 웹 결제사 구독만 키 등록 여부를 보인다. empty: 키가 없을 때 글자(목록 '–' · 서랍 '없음').
+ */
+export function subscriptionAutoPayLabel(s: Pick<PgSubscription, "channel" | "hasBillingKey">, empty = "–"): string {
+  if (s.channel) return "스토어가 관리";
+  return s.hasBillingKey ? "등록됨" : empty;
+}
+
 /** 결제 서랍의 '결제 키' 칸 이름 — 스토어 결제는 그 스토어에서 찾을 때 쓰는 번호다. */
 export function paymentKeyLabel(ch: StoreChannel | null): string {
   if (ch === "google_play") return "구글 주문 번호";
@@ -548,6 +567,7 @@ export function mapSubscriptionRow(r: Raw): PgSubscription {
     cancelAtPeriodEnd: r.cancel_at_period_end === true,
     cancelledAt: str(r.cancelled_at),
     hasBillingKey: r.has_billing_key === true,
+    channel: isStoreCode(r.channel) ? r.channel : null,
     createdAt: String(r.created_at ?? ""),
   };
 }
@@ -710,12 +730,13 @@ export const PAYMENT_CSV: readonly CsvColumn<PgPayment>[] = [
 export const SUBSCRIPTION_CSV: readonly CsvColumn<PgSubscription>[] = [
   { header: "회원", value: (r) => memberText(r.owner, r.ownerUsername) },
   { header: "요금제", value: (r) => planLabel(r.plan) },
+  { header: "결제 경로", value: (r) => (r.channel ? subscriptionChannelLabel(r) : "") },
   { header: "상태", value: (r) => subscriptionStatusMeta(r.status, r.cancelAtPeriodEnd).label },
   { header: "해지 예약", value: (r) => (subscriptionStatusMeta(r.status, r.cancelAtPeriodEnd).extra ? "예" : "") },
   { header: "이번 기간 시작(한국)", value: (r) => (r.currentPeriodStart ? formatKstDateTime(r.currentPeriodStart) : "") },
   { header: "이번 기간 끝(한국)", value: (r) => (r.currentPeriodEnd ? formatKstDateTime(r.currentPeriodEnd) : "") },
   { header: "다음 결제일(한국)", value: (r) => (r.nextBillingAt ? formatKstDateTime(r.nextBillingAt) : "") },
-  { header: "자동결제", value: (r) => (r.hasBillingKey ? "등록됨" : "") },
+  { header: "자동결제", value: (r) => subscriptionAutoPayLabel(r, "") },
   { header: "시작일(한국)", value: (r) => formatKstDateTime(r.createdAt) },
 ];
 

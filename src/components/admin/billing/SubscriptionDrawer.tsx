@@ -7,6 +7,7 @@
  * '이 구독의 결제'는 실제 줄이면 GET …/payments?subscription=<id>(DB 함수의 p_subscription),
  * 시연 줄이면 시연 결제를 화면에서 거른다. 결제 줄을 누르면 결제 탭의 그 결제 서랍으로 건너간다.
  * 자동결제 키 이름은 관리실에도 오지 않는다 — '등록됨'만 보여 준다.
+ * 앱 스토어 구독(2026-12-16)은 '결제 경로'에 구글 플레이 · App Store, 자동결제는 '스토어가 관리'(갱신을 스토어가 한다).
  */
 import type { ReactNode } from "react";
 import {
@@ -16,6 +17,8 @@ import {
   jumpPatch,
   paymentStatusMeta,
   planLabel,
+  subscriptionAutoPayLabel,
+  subscriptionChannelLabel,
   subscriptionStatusMeta,
   type BillingList,
   type PgPayment,
@@ -65,7 +68,8 @@ function SubscriptionBody({ sub, nav }: { sub: PgSubscription; nav: BillingNav }
           columns={2}
           items={[
             ["회원", <MemberCell key="m" owner={sub.owner} username={sub.ownerUsername} demo={sub.demo} />],
-            ["자동결제", sub.hasBillingKey ? "등록됨" : "없음"],
+            ["결제 경로", subscriptionChannelLabel(sub)],
+            ["자동결제", subscriptionAutoPayLabel(sub, "없음")],
             ["이번 기간", formatPeriodRange(sub.currentPeriodStart, sub.currentPeriodEnd)],
             ["다음 결제일", sub.cancelAtPeriodEnd && !sub.nextBillingAt ? "없음(기간 끝에 해지)" : <TimeText key="n" iso={sub.nextBillingAt} mode="date" />],
             ["기간 시작", <TimeText key="ps" iso={sub.currentPeriodStart} mode="datetime" />],

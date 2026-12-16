@@ -3892,6 +3892,10 @@ revoke all on function public.master_payment_detail(uuid) from public, anon;
 grant execute on function public.master_payment_detail(uuid) to authenticated;
 
 -- 구독 목록. p_status = 'cancel_scheduled' 는 '해지 예약'(살아 있는데 기간 끝에 끝나는 것).
+-- channel(2026-12-16, 24번) — 앱 스토어 구독이면 'google_play' · 'app_store'(그 구독의 결제 기록에 적힌 결제사), 아니면 null.
+--   이 26번의 결제 표만 본다 — 구글·애플 표가 아직 없는 새 DB 에서도 이 함수가 돈다.
+--   돌려주는 칸이 바뀌면 create or replace 로 못 바꾼다 — 먼저 지우고 만든다(권한은 아래에서 다시 준다).
+drop function if exists public.master_subscriptions_list(text, text, uuid, integer);
 create or replace function public.master_subscriptions_list(
   p_status text    default null,
   p_q      text    default null,
@@ -3909,6 +3913,7 @@ returns table (
   cancel_at_period_end boolean,
   cancelled_at         timestamptz,
   has_billing_key      boolean,
+  channel              text,
   created_at           timestamptz,
   updated_at           timestamptz,
   total_count          bigint
@@ -3928,8 +3933,12 @@ begin
   end if;
   return query
     select s.id, s.owner, s.owner_username, s.plan, s.status, s.current_period_start, s.current_period_end,
-           s.next_billing_at, s.cancel_at_period_end, s.cancelled_at, s.has_billing_key, s.created_at,
-           s.updated_at, count(*) over ()
+           s.next_billing_at, s.cancel_at_period_end, s.cancelled_at, s.has_billing_key,
+           (select p.pg from public.payments p
+             where p.subscription_id = s.id and p.pg in ('google_play', 'app_store')
+             order by p.created_at desc
+             limit 1),
+           s.created_at, s.updated_at, count(*) over ()
       from public.subscriptions s
      where public.master_can_see(s.owner)
        and (p_status is null
@@ -4017,6 +4026,10 @@ begin
    for update;
   if not found then
     raise exception '결제를 찾을 수 없어요.' using errcode = '42501';
+  end if;
+  -- 앱 스토어 결제(2026-12-16, 24번) — 환불은 스토어가 한다. 여기 적은 요청은 아무도 처리하지 않는다.
+  if pay.pg in ('google_play', 'app_store') then
+    raise exception '앱 스토어 결제는 관리실에서 환불 요청을 적을 수 없어요(구글은 Play Console, 애플은 고객이 애플에 직접 요청).' using errcode = '22023';
   end if;
   if pay.status not in ('paid','partial_refunded') then
     raise exception '결제 완료된 건만 환불을 요청할 수 있어요(지금 상태: %).', pay.status using errcode = '22023';

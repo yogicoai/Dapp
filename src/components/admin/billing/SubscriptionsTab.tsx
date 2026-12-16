@@ -2,6 +2,7 @@
 
 /**
  * 구독 탭 — 상태 칩(해지 예약 포함) · 아이디 찾기 · 표 · 구독 서랍.
+ * '결제 경로'(2026-12-16, 24번 SQL) — 구글 플레이 · App Store 구독을 나눠 보인다. 스토어 구독의 자동결제는 '스토어가 관리'.
  * 서랍은 목록 줄을 그대로 쓴다(구독 상세 함수는 따로 없다). 결제 서랍에서 건너올 때는 아이디(q)를 같이 넣어
  * 최근 목록 밖의 오래된 구독도 찾아지게 한다.
  */
@@ -20,6 +21,8 @@ import {
   planLabel,
   readBillingFilter,
   statusCounts,
+  subscriptionAutoPayLabel,
+  subscriptionChannelLabel,
   subscriptionStatusMeta,
   toCsv,
   type BillingList,
@@ -44,6 +47,7 @@ import {
 const COLUMNS: Column<PgSubscription>[] = [
   { key: "member", header: "회원", cell: (r) => <MemberCell owner={r.owner} username={r.ownerUsername} demo={r.demo} link={false} />, mobile: "title" },
   { key: "plan", header: "요금제", cell: (r) => planLabel(r.plan), mobile: "meta" },
+  { key: "channel", header: "결제 경로", cell: (r) => subscriptionChannelLabel(r), mobile: "meta" },
   {
     key: "status",
     header: "상태",
@@ -61,7 +65,7 @@ const COLUMNS: Column<PgSubscription>[] = [
   },
   { key: "period", header: "이번 기간", cell: (r) => <span className="tabular-nums">{formatPeriodRange(r.currentPeriodStart, r.currentPeriodEnd)}</span>, mobile: "meta" },
   { key: "next", header: "다음 결제일", cell: (r) => <TimeText iso={r.nextBillingAt} mode="date" />, mobile: "meta" },
-  { key: "key", header: "자동결제", cell: (r) => (r.hasBillingKey ? "등록됨" : "–"), mobile: "hide" },
+  { key: "key", header: "자동결제", cell: (r) => subscriptionAutoPayLabel(r), mobile: "hide" },
   { key: "created", header: "시작일", cell: (r) => <TimeText iso={r.createdAt} mode="date" />, mobile: "hide" },
 ];
 
