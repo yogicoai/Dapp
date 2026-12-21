@@ -11,7 +11,7 @@
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { logOut, loadSession } from "@/lib/auth";
-import { allAgreed, CONSENT_ITEMS, consentExempt, docsLive, NO_CHECKS, setAll, type ConsentChecks } from "@/lib/consent";
+import { AI_RECIPIENTS, allAgreed, CONSENT_ITEMS, consentExempt, docsLive, NO_CHECKS, setAll, type ConsentChecks } from "@/lib/consent";
 import { APP_NAME } from "@/lib/brand";
 import { agreeTerms, loadMyConsent } from "@/lib/consent-client";
 import { useAppShell } from "@/lib/app-shell-client";
@@ -84,56 +84,70 @@ export function ConsentGate() {
         role="dialog"
         aria-modal="true"
         aria-labelledby="consent-title"
-        className="flex w-full max-w-md flex-col rounded-[28px] bg-white px-5 pb-5 pt-6 shadow-2xl"
+        className="flex max-h-[calc(100dvh-1.5rem-env(safe-area-inset-top,0px)-env(safe-area-inset-bottom,0px))] w-full max-w-md flex-col rounded-[28px] bg-white px-5 pb-5 pt-6 shadow-2xl"
       >
-        <h2 id="consent-title" className="break-keep text-center text-xl font-extrabold text-neutral-800">
-          {APP_NAME}를 시작해요
-        </h2>
-        <p className="mt-1 text-center text-[13px] font-medium text-neutral-500">처음 한 번만 확인할게요.</p>
+        {/* 작은 폰에서는 내용만 밀어 본다 — 아래 단추는 늘 보인다 */}
+        <div className="-mx-1 min-h-0 flex-1 overflow-y-auto overscroll-contain px-1">
+          <h2 id="consent-title" className="break-keep text-center text-xl font-extrabold text-neutral-800">
+            {APP_NAME}를 시작해요
+          </h2>
+          <p className="mt-1 text-center text-[13px] font-medium text-neutral-500">시작하기 전에 한 번만 확인할게요.</p>
 
-        <label className="mt-5 flex min-h-12 cursor-pointer items-center gap-3 rounded-2xl bg-stone-50 px-4 shadow-[inset_0_0_0_1px_#ece7df]">
-          <input
-            type="checkbox"
-            checked={all}
-            onChange={(e) => setChecks(setAll(e.target.checked))}
-            className="h-5 w-5 shrink-0 accent-emerald-700"
-          />
-          <span className="text-[15px] font-extrabold text-neutral-800">모두 동의해요</span>
-        </label>
+          <label className="mt-5 flex min-h-12 cursor-pointer items-center gap-3 rounded-2xl bg-stone-50 px-4 shadow-[inset_0_0_0_1px_#ece7df]">
+            <input
+              type="checkbox"
+              checked={all}
+              onChange={(e) => setChecks(setAll(e.target.checked))}
+              className="h-5 w-5 shrink-0 accent-emerald-700"
+            />
+            <span className="text-[15px] font-extrabold text-neutral-800">모두 동의해요</span>
+          </label>
 
-        <ul className="mt-2 flex flex-col">
-          {CONSENT_ITEMS.map((item) => (
-            <li key={item.key} className="flex items-start gap-3 border-b border-stone-100 px-1 py-3 last:border-0">
-              <input
-                id={`consent-${item.key}`}
-                type="checkbox"
-                checked={checks[item.key]}
-                onChange={(e) => setChecks((c) => ({ ...c, [item.key]: e.target.checked }))}
-                className="mt-0.5 h-5 w-5 shrink-0 accent-emerald-700"
-              />
-              <label htmlFor={`consent-${item.key}`} className="flex min-w-0 flex-1 cursor-pointer flex-col gap-0.5">
-                <span className="break-keep text-sm font-bold text-neutral-800">
-                  <span className="text-emerald-700">(필수)</span> {item.label}
-                </span>
-                {item.note ? <span className="break-keep text-xs font-medium text-neutral-500">{item.note}</span> : null}
-              </label>
-              {item.href ? (
-                <a
-                  href={item.href}
-                  target={inApp ? undefined : "_blank"}
-                  rel={inApp ? undefined : "noopener noreferrer"}
-                  className="flex min-h-11 shrink-0 items-center px-2 text-xs font-bold text-neutral-500 underline underline-offset-2"
-                >
-                  보기
-                </a>
-              ) : null}
-            </li>
-          ))}
-        </ul>
+          <ul className="mt-2 flex flex-col">
+            {CONSENT_ITEMS.map((item) => (
+              <li key={item.key} className="flex items-start gap-3 border-b border-stone-100 px-1 py-3 last:border-0">
+                <input
+                  id={`consent-${item.key}`}
+                  type="checkbox"
+                  checked={checks[item.key]}
+                  onChange={(e) => setChecks((c) => ({ ...c, [item.key]: e.target.checked }))}
+                  className="mt-0.5 h-5 w-5 shrink-0 accent-emerald-700"
+                />
+                <label htmlFor={`consent-${item.key}`} className="flex min-w-0 flex-1 cursor-pointer flex-col gap-0.5">
+                  <span className="break-keep text-sm font-bold text-neutral-800">
+                    <span className="text-emerald-700">(필수)</span> {item.label}
+                  </span>
+                  {item.note ? <span className="break-keep text-xs font-medium text-neutral-500">{item.note}</span> : null}
+                  {/* 회사 이름과 보내는 것을 화면에 그대로 — 애플 심사 지침 5.1.2(i), lib/consent AI_RECIPIENTS */}
+                  {item.key === "ai"
+                    ? AI_RECIPIENTS.map((r) => (
+                        <span key={r.company} className="mt-1 break-keep text-xs font-medium leading-snug text-neutral-500">
+                          <b className="font-bold text-neutral-700">
+                            {r.makes} · {r.company}
+                          </b>
+                          <span className="block">{r.sends}</span>
+                        </span>
+                      ))
+                    : null}
+                </label>
+                {item.href ? (
+                  <a
+                    href={item.href}
+                    target={inApp ? undefined : "_blank"}
+                    rel={inApp ? undefined : "noopener noreferrer"}
+                    className="flex min-h-11 shrink-0 items-center px-2 text-xs font-bold text-neutral-500 underline underline-offset-2"
+                  >
+                    보기
+                  </a>
+                ) : null}
+              </li>
+            ))}
+          </ul>
 
-        <p className="mt-2 break-keep rounded-2xl bg-stone-50 px-4 py-3 text-xs font-medium leading-relaxed text-neutral-600">
-          아이 정보는 보호자가 직접 넣고, 동화와 캐릭터를 만드는 데에만 써요. 가족 사진은 그림을 그리는 데 한 번 쓰고 저장하지 않아요.
-        </p>
+          <p className="mt-2 break-keep rounded-2xl bg-stone-50 px-4 py-3 text-xs font-medium leading-relaxed text-neutral-600">
+            아이 정보는 보호자가 직접 넣고, 동화와 캐릭터를 만드는 데에만 써요. 가족 사진은 그림을 그리는 데 한 번 쓰고 저장하지 않아요.
+          </p>
+        </div>
 
         {error ? <p className="mt-3 text-center text-sm font-bold text-rose-600">{error}</p> : null}
 

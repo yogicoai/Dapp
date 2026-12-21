@@ -49,6 +49,8 @@ export const PHOTO_MIN_SIDE = 160;
 
 /** 사진 약속 — 화면(생김새 고르기 사진 칸)에 늘 이 말 그대로. 코드도 이 약속대로 한다(위 머리글). */
 export const PHOTO_PROMISE = "사진은 저장하지 않고, 그림을 그리는 데 한 번 쓰고 바로 지워요";
+/** 사진이 가는 곳 — 약속 바로 아래에 늘 보인다. 사진은 Gemini 로만 간다(막혀도 다른 회사로 넘기지 않는다 — api/family/portrait). 애플 심사 지침 5.1.2(i). */
+export const PHOTO_AI_NOTE = "사진을 구글 AI(제미나이)로 보내서 그림을 그려요";
 
 /** 사진이 거절됐을 때(형식·크기·그림 모델 거절) 화면에 보이는 말 */
 export const PHOTO_REFUSED_MESSAGE = "이 사진으로는 그리지 못했어요. 다른 사진을 쓰거나 특징을 골라 주세요.";

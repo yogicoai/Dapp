@@ -32,7 +32,7 @@
 
 import { useEffect, useId, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import { isKidRole, isPhotoFixed, lookRowsFor, pictureDecidesLooks, type FamilyLooks, type FamilyMember } from "@/lib/family";
-import { PHOTO_PROMISE } from "@/lib/family-photo";
+import { PHOTO_AI_NOTE, PHOTO_PROMISE } from "@/lib/family-photo";
 import {
   CHILD_MULTI_MAX,
   GLASSES_ICON,
@@ -457,6 +457,7 @@ export function LooksView({
               </span>
               <span>
                 {PHOTO_PROMISE}
+                <span className="mt-0.5 block">{PHOTO_AI_NOTE}</span>
                 <span className="mt-0.5 block text-xs font-semibold text-emerald-700">
                   이 화면을 닫거나 얼굴을 고정하면 휴대폰에서도 사라져요
                 </span>
