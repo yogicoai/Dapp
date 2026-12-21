@@ -1,5 +1,6 @@
 import sharp from "sharp";
 import { geminiUsageRow, reportAiUsage } from "./ai-usage.ts";
+import { IMAGE_BLOCKED_MESSAGE, IMAGE_DAILY_LIMIT_MESSAGE } from "./image-limit.ts";
 
 /**
  * Gemini 2.5 Flash Image ("Nano Banana") — 삽화 생성.
@@ -313,7 +314,10 @@ export function readQuotaHint(body: string): { retryDelay?: string; daily: boole
  * 사장님 요청(2026-09-15): "제미나이가 토큰이 부족하면 GPT 로 생성되게." 막힌 사이 부모의 만들기가
  * 통째로 멈추는 것보다, 값이 조금 더 드는 GPT 로라도 그려 주는 편이 낫다(장당 약 60~100원, Gemini ≈54원).
  * 몰림(분당 한도)·안전필터·요청 오류는 GPT 로 넘기지 않는다 — 기다리면 되거나 GPT 도 같은 결과다.
- * IMAGE_FALLBACK=off 면 넘기지 않는다. OpenAI 키가 없으면 넘길 수 없다.
+ *
+ * **2026-12-21 부터 기본은 꺼짐**(사장님 "응 그래줘"): 처리방침과 동의 화면(lib/consent AI_RECIPIENTS)에 OpenAI 가 없는데
+ * 아이 생김새·장면·가족 그림이 넘어가면 안 된다. 막히면 그리지 않고 부모에게 알린다(값은 되돌아간다).
+ * 다시 켜려면 두 곳에 OpenAI 를 적은 뒤 IMAGE_FALLBACK=on. OpenAI 키가 없으면 넘길 수 없다.
  */
 export function shouldFallbackToOpenAI(
   err: unknown,
@@ -322,9 +326,9 @@ export function shouldFallbackToOpenAI(
   return openAIFallbackAvailable(env) && err instanceof GeminiError && err.quotaExhausted === true;
 }
 
-/** GPT 로 넘길 수 있는 설정인가 — 키가 있고 IMAGE_FALLBACK=off 가 아니다. */
+/** GPT 로 넘길 수 있는 설정인가 — IMAGE_FALLBACK=on 이고 키가 있을 때만(기본은 꺼짐). */
 export function openAIFallbackAvailable(env: { openaiKey?: string | undefined; fallback?: string | undefined }): boolean {
-  if (env.fallback?.trim().toLowerCase() === "off") return false;
+  if (env.fallback?.trim().toLowerCase() !== "on") return false;
   return Boolean(env.openaiKey?.trim());
 }
 
@@ -459,9 +463,9 @@ export async function generateImage(input: {
         const hint = readQuotaHint(body);
         const err = new GeminiError(
           hint.spendCap
-            ? "그림 예산 한도에 닿았어요. 결제 설정을 확인해 주세요."
+            ? IMAGE_BLOCKED_MESSAGE
             : hint.daily
-              ? "오늘 그릴 수 있는 그림 수를 다 썼어요. 내일 다시 하시거나 결제 설정을 확인해 주세요."
+              ? IMAGE_DAILY_LIMIT_MESSAGE
               : "그림 요청이 한꺼번에 몰렸어요. 잠시 뒤 다시 그려 볼게요.",
           429,
         );
@@ -469,15 +473,19 @@ export async function generateImage(input: {
         err.quotaExhausted = hint.daily || hint.spendCap;
         throw err;
       }
+      // 선불이 바닥났거나(402 — 2026-10-23·11-16 운영에서 실제로 났다) 결제가 꺼진 경우(403) — 기다려서 풀리지 않으니 지출 한도와 같이
+      // 다룬다. 상태도 429 로 맞춘다: 화면들은 429 일 때만 서버의 말을 그대로 보여 준다(원문은 영어 JSON 이라 부모에게 보이지 않게).
+      if (res.status === 402 || (res.status === 403 && /billing|spend(ing)?\s*cap|prepay|credit/i.test(body))) {
+        console.error("[image] Gemini 결제 막힘:", res.status, body.slice(0, 300));
+        const blocked = new GeminiError(IMAGE_BLOCKED_MESSAGE, 429);
+        blocked.quotaExhausted = true;
+        throw blocked;
+      }
       const err = new GeminiError(
         `Gemini 호출 실패 (HTTP ${res.status}): ${body.slice(0, 300)}`,
         res.status,
       );
       err.retryAfter = res.headers.get("retry-after");
-      // 결제가 꺼졌거나 막힌 경우(403 등) — 이것도 기다려서 풀리지 않으니 한도 소진과 같이 본다.
-      if (res.status === 403 && /billing|spend(ing)?\s*cap|prepay|credit/i.test(body)) {
-        err.quotaExhausted = true;
-      }
       throw err;
     }
 

@@ -70,6 +70,7 @@ import {
   saveMyBook,
 } from "@/lib/prefs";
 import { looksToDrawingPrompt } from "@/lib/child-looks";
+import { isImageBlocked } from "@/lib/image-limit";
 import { heroFromStory, schoolBusPlaceKeys } from "@/lib/illustration-rules";
 import { locationKeyOf, neighbourPlaceClauses, repairStaleVehiclePages, sheetMatchesKey } from "@/lib/story-quality";
 import { tidyPunctuation } from "@/lib/story-punctuation";
@@ -3562,10 +3563,10 @@ export default function CreatePage() {
                 }),
                 signal: ac.signal,
               });
-              // 몰림을 만났다 — 남은 요청들의 속도를 늦춘다.
-              if (r.status === 429) crowdedUntil = Date.now() + 20_000;
               // ok 검사보다 .json()이 먼저면 HTML 오류 페이지에서 SyntaxError가 난다.
               const data = (await r.json().catch(() => ({}))) as PageImageReply["data"];
+              // 몰림을 만났다 — 남은 요청들의 속도를 늦춘다. 구글 한도로 막힌 것은 기다려도 안 풀리니 늦추지 않고 바로 알린다.
+              if (r.status === 429 && !isImageBlocked(data.error)) crowdedUntil = Date.now() + 20_000;
               /*
                * 원본 얼굴을 붙인 쪽을 그림 모델이 거절했다(422 portrait) — 이 쪽만 얼굴 없이(시트만) 한 번 더.
                * 품질검사 다시 그리기 예산은 쓰지 않는다(그림이 아예 안 나온 것이다). 기록에는 남긴다.

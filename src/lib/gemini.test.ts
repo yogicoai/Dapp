@@ -17,6 +17,7 @@ import {
   retryDelayMs,
   shouldFallbackToOpenAI,
 } from "./gemini.ts";
+import { IMAGE_BLOCKED_MESSAGE, IMAGE_DAILY_LIMIT_MESSAGE, isImageBlocked } from "./image-limit.ts";
 
 async function imageWithSvg(svg: string) {
   const png = await sharp(Buffer.from(svg)).png().toBuffer();
@@ -135,21 +136,64 @@ const MINUTE_BODY = '{"error":{"code":429,"status":"RESOURCE_EXHAUSTED","details
 const DAY_BODY = '{"error":{"code":429,"status":"RESOURCE_EXHAUSTED","details":[{"@type":"type.googleapis.com/google.rpc.QuotaFailure","violations":[{"quotaId":"GenerateRequestsPerDayPerProjectPerModel"}]}]}}';
 const SPEND_CAP_BODY = '{"error":{"code":429,"message":"Your project has exceeded its monthly spending cap. Please go to AI Studio at https://ai.studio/spend to manage your project spend cap. Learn more at https://ai.google.dev/gemini-api/docs/billing#project-spend-caps.","status":"RESOURCE_EXHAUSTED"}}';
 
-describe("Gemini 가 한도·결제로 막히면 GPT 로 대신 그린다", () => {
+describe("Gemini 가 한도·결제로 막히면 — 기본은 그리지 않고 알린다, IMAGE_FALLBACK=on 일 때만 GPT 로 대신", () => {
   const exhausted = Object.assign(new GeminiError("한도", 429), { quotaExhausted: true });
   const crowded = new GeminiError("몰림", 429);
 
-  it("넘길지: 한도·결제 막힘이고 OpenAI 키가 있을 때만", () => {
-    assert.equal(shouldFallbackToOpenAI(exhausted, { openaiKey: "sk-x" }), true);
-    assert.equal(shouldFallbackToOpenAI(crowded, { openaiKey: "sk-x" }), false, "몰림은 기다리면 된다");
-    assert.equal(shouldFallbackToOpenAI(new GeminiError("안전필터", 422), { openaiKey: "sk-x" }), false);
-    assert.equal(shouldFallbackToOpenAI(exhausted, { openaiKey: "" }), false, "키가 없으면 넘길 수 없다");
-    assert.equal(shouldFallbackToOpenAI(exhausted, { openaiKey: "sk-x", fallback: "off" }), false, "끄면 안 넘긴다");
-    assert.equal(shouldFallbackToOpenAI(new Error("그냥 오류"), { openaiKey: "sk-x" }), false);
-    assert.equal(openAIFallbackAvailable({ openaiKey: " sk-x ", fallback: "on" }), true);
+  it("넘길지: 켜 두었고(IMAGE_FALLBACK=on) 한도·결제 막힘이고 OpenAI 키가 있을 때만", () => {
+    const on = { openaiKey: "sk-x", fallback: "on" };
+    assert.equal(shouldFallbackToOpenAI(exhausted, on), true);
+    assert.equal(shouldFallbackToOpenAI(exhausted, { openaiKey: "sk-x" }), false, "기본은 꺼짐 — 키만 있다고 넘기지 않는다");
+    assert.equal(shouldFallbackToOpenAI(exhausted, { openaiKey: "sk-x", fallback: "off" }), false);
+    assert.equal(shouldFallbackToOpenAI(crowded, on), false, "몰림은 기다리면 된다");
+    assert.equal(shouldFallbackToOpenAI(new GeminiError("안전필터", 422), on), false);
+    assert.equal(shouldFallbackToOpenAI(exhausted, { openaiKey: "", fallback: "on" }), false, "키가 없으면 넘길 수 없다");
+    assert.equal(shouldFallbackToOpenAI(new Error("그냥 오류"), on), false);
+    assert.equal(openAIFallbackAvailable({ openaiKey: " sk-x ", fallback: " ON " }), true);
   });
 
-  it("실제 흐름: 지출 한도 429 → 다시 시도하지 않고 GPT 로 그리고, 다음 그림은 Gemini 를 건너뛴다", async () => {
+  it("기본(꺼짐): 지출 한도 429·선불 바닥 402·결제 꺼짐 403 → OpenAI 로 보내지 않고, 부모가 읽을 말(429)로 한 번에 멈춘다", async () => {
+    const keys = ["IMAGE_PROVIDER", "GEMINI_API_KEY", "OPENAI_API_KEY", "IMAGE_FALLBACK"] as const;
+    const saved = { fetch: globalThis.fetch, error: console.error, env: keys.map((k) => [k, process.env[k]] as const) };
+    try {
+      delete process.env.IMAGE_PROVIDER;
+      delete process.env.IMAGE_FALLBACK;
+      process.env.GEMINI_API_KEY = "g-test";
+      process.env.OPENAI_API_KEY = "sk-test";
+      console.error = () => {};
+      const PREPAY = '{"error":{"code":402,"message":"Your prepayment credits are depleted.","status":"RESOURCE_EXHAUSTED"}}';
+      const BILLING = '{"error":{"code":403,"message":"This API method requires billing to be enabled.","status":"PERMISSION_DENIED"}}';
+      for (const [status, body] of [[429, SPEND_CAP_BODY], [402, PREPAY], [403, BILLING]] as const) {
+        resetImageFallbackForTests();
+        const calls: string[] = [];
+        globalThis.fetch = (async (url: string | URL) => {
+          calls.push(String(url).includes("openai.com") ? "openai" : "gemini");
+          return new Response(body, { status });
+        }) as typeof fetch;
+        await assert.rejects(generateImage({ prompt: "사과", aspectRatio: "1:1" }), (e: unknown) => {
+          assert.ok(e instanceof GeminiError);
+          assert.equal(e.status, 429, `HTTP ${status}`);
+          assert.equal(e.quotaExhausted, true);
+          assert.equal(e.message, IMAGE_BLOCKED_MESSAGE);
+          return true;
+        });
+        assert.deepEqual(calls, ["gemini"], `HTTP ${status}: 한 번만 두드리고 다른 회사로 보내지 않는다`);
+      }
+      for (const m of [IMAGE_BLOCKED_MESSAGE, IMAGE_DAILY_LIMIT_MESSAGE]) {
+        assert.equal(isImageBlocked(m), true, "화면이 '기다려도 안 풀리는 막힘'으로 알아본다");
+        assert.doesNotMatch(m, /결제|HTTP|[{}]/, "부모에게 결제를 확인하라고 하지 않는다");
+      }
+      assert.equal(isImageBlocked("그림 요청이 한꺼번에 몰렸어요. 잠시 뒤 다시 그려 볼게요."), false, "몰림은 기다리면 풀린다");
+      assert.equal(isImageBlocked(undefined), false);
+    } finally {
+      globalThis.fetch = saved.fetch;
+      console.error = saved.error;
+      for (const [k, v] of saved.env) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+      resetImageFallbackForTests();
+    }
+  });
+
+  it("켜 두었을 때: 지출 한도 429 → 다시 시도하지 않고 GPT 로 그리고, 다음 그림은 Gemini 를 건너뛴다", async () => {
     const saved = {
       fetch: globalThis.fetch,
       provider: process.env.IMAGE_PROVIDER,
@@ -162,7 +206,7 @@ describe("Gemini 가 한도·결제로 막히면 GPT 로 대신 그린다", () =
     try {
       resetImageFallbackForTests();
       delete process.env.IMAGE_PROVIDER;
-      delete process.env.IMAGE_FALLBACK;
+      process.env.IMAGE_FALLBACK = "on";
       process.env.GEMINI_API_KEY = "g-test";
       process.env.OPENAI_API_KEY = "sk-test";
       console.warn = () => {};
