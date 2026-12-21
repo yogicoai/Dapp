@@ -12,6 +12,7 @@
 import { formatDateKo } from "@/lib/admin";
 import { needsAttention, PART_LABEL, type DashboardResponse } from "@/lib/admin-dashboard";
 import { groupDigits } from "@/lib/admin-console";
+import { withAdminLang } from "@/lib/admin-lang";
 import {
   AdminLink,
   Badge,
@@ -29,6 +30,7 @@ import {
   useAdminQuery,
   useMineParam,
 } from "@/components/admin/kit";
+import { useAdmin } from "@/components/admin/shell/AdminContext";
 import { OldArtTool } from "./OldArtTool";
 import { WeekBars } from "./WeekBars";
 
@@ -36,8 +38,10 @@ import { WeekBars } from "./WeekBars";
 const n = (v: number | null | undefined, unit: string) => (typeof v === "number" ? `${groupDigits(v)}${unit}` : "–");
 
 export function DashboardPage() {
+  const { lang } = useAdmin();
   const [mine, setMine] = useMineParam();
-  const q = useAdminQuery<DashboardResponse>(`/api/admin/dashboard${mine ? "?mine=1" : ""}`, { keepOnChange: true });
+  // 한국·영어를 바꾸면 앞 숫자를 비운다(keepOnChange 를 쓰지 않는다) — 한국 숫자가 영어 고객 것처럼 잠깐 보이지 않게.
+  const q = useAdminQuery<DashboardResponse>(withAdminLang(`/api/admin/dashboard${mine ? "?mine=1" : ""}`, lang));
   const d = q.data;
   // 의견·오류 화면으로 갈 때 스위치를 그대로 들고 간다(켜고 보던 숫자와 목록이 같게).
   const support = (tab: string, extra = "") => `/admin/support?tab=${tab}${extra}${mine ? "&mine=1" : ""}`;
@@ -45,7 +49,7 @@ export function DashboardPage() {
   return (
     <>
       <PageHeader
-        title="대시보드"
+        title={lang === "en" ? "대시보드 · 영어 고객" : "대시보드"}
         meta={
           d ? (
             <>
@@ -78,6 +82,11 @@ export function DashboardPage() {
         <DashboardSkeleton />
       ) : (
         <>
+          {d.schemaReady === false ? (
+            <Banner tone="warn" title="영어 고객을 나눌 준비가 아직 안 됐어요">
+              수파베이스에서 25번 SQL을 Run 하면 영어 고객이 따로 보여요.
+            </Banner>
+          ) : null}
           {d.partial.length ? (
             <Banner
               tone="warn"
@@ -154,7 +163,7 @@ export function DashboardPage() {
         </>
       )}
 
-      <OldArtTool />
+      {lang === "ko" ? <OldArtTool /> : null}
     </>
   );
 }
@@ -212,7 +221,7 @@ function RecentMembers({ d }: { d: DashboardResponse }) {
       {d.partial.includes("members") && d.recentMembers.length === 0 ? (
         <p className="text-sm font-medium text-[#8b95a1]">회원을 못 읽었어요.</p>
       ) : d.recentMembers.length === 0 ? (
-        <p className="text-sm font-medium text-[#8b95a1]">아직 가입한 회원이 없어요.</p>
+        <p className="text-sm font-medium text-[#8b95a1]">아직 가입한 고객이 없어요.</p>
       ) : (
         <ul className="-mx-2 flex flex-col">
           {d.recentMembers.map((m) => (

@@ -8,9 +8,23 @@
  */
 import { PageHeader, useAdminQuery } from "@/components/admin/kit";
 import type { OfferAdminResponse } from "@/lib/offer-settings";
+import { useAdmin } from "@/components/admin/shell/AdminContext";
+import { EnglishBooks } from "./EnglishBooks";
 import { LibraryTiersPanel } from "./LibraryTiersPanel";
 
 export function LibraryPage() {
+  const { lang } = useAdmin();
+  return lang === "en" ? (
+    <>
+      <PageHeader title="공개 동화" description="영어판(Familitale)으로 만든 세계명작이에요." />
+      <EnglishBooks />
+    </>
+  ) : (
+    <KoreanLibrary />
+  );
+}
+
+function KoreanLibrary() {
   const offer = useAdminQuery<OfferAdminResponse>("/api/admin/offer");
   return (
     <>

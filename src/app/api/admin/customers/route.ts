@@ -1,12 +1,14 @@
 import { readAllPages } from "@/lib/admin-dashboard";
 import { isSchemaMissing } from "@/lib/admin-console";
+import { parseAdminLang } from "@/lib/admin-lang";
 import { groupReadyVoices, type MembersListResponse, type MemberListRow } from "@/lib/admin-members";
 import { isMemberPlanKey, type MemberPlanKey } from "@/lib/member-plan";
 import { DEV_BOOK_LIKE } from "@/lib/dev-books";
 import { dbFail, json, masterOnly } from "../_guard";
 
 /**
- * GET /api/admin/customers — 가입한 회원 목록 (최근 가입 먼저). 관리자 페이지 '회원' 화면이 쓴다.
+ * GET /api/admin/customers?lang=en — 가입한 회원 목록 (최근 가입 먼저). 관리자 페이지 '회원' 화면이 쓴다.
+ * lang 이 없으면 한국 고객, en 이면 영어 고객(회원 정보의 lang 칸 — 25번 SQL. 그 전에는 모두 한국으로 본다).
  *
  * 왜: 베타 테스터를 관리하려면 "누가 가입했나"를 아이디를 몰라도 한눈에 봐야 한다.
  * 예전엔 아이디를 정확히 알아야 찾을 수 있었다(고객 찾기).
@@ -22,14 +24,23 @@ import { dbFail, json, masterOnly } from "../_guard";
  */
 const LIMIT = 300;
 
-export const GET = masterOnly(async (caller) => {
+export const GET = masterOnly(async (caller, request) => {
   const db = caller.db;
-  const profiles = await db
-    .from("profiles")
-    .select("id,username,tokens,is_master,created_at")
-    .eq("is_master", false)
-    .order("created_at", { ascending: false })
-    .limit(LIMIT + 1);
+  const lang = parseAdminLang(new URL(request.url).searchParams.get("lang"));
+  const list = (byLang: boolean) => {
+    const q = db.from("profiles").select("id,username,tokens,is_master,created_at").eq("is_master", false);
+    return (byLang ? q.eq("lang", lang) : q).order("created_at", { ascending: false }).limit(LIMIT + 1);
+  };
+  let hasLang = true;
+  let profiles = await list(true);
+  if (isSchemaMissing(profiles.error)) {
+    if (lang === "en") {
+      const empty: MembersListResponse = { customers: [], total: 0, truncated: false, partial: [], me: caller.username, schemaReady: false };
+      return json(empty);
+    }
+    hasLang = false;
+    profiles = await list(false);
+  }
   if (profiles.error) return dbFail(profiles.error);
 
   type P = { id: string; username: string; tokens: number; is_master: boolean; created_at: string | null };
@@ -39,7 +50,9 @@ export const GET = masterOnly(async (caller) => {
   const shown = rows.slice(0, LIMIT);
 
   const [total, books, feedback, voices, plans] = await Promise.all([
-    db.from("profiles").select("id", { count: "exact", head: true }).eq("is_master", false),
+    hasLang
+      ? db.from("profiles").select("id", { count: "exact", head: true }).eq("is_master", false).eq("lang", lang)
+      : db.from("profiles").select("id", { count: "exact", head: true }).eq("is_master", false),
     readAllPages<{ owner: string }>(
       (from, to) => db.from("books").select("owner").not("id", "like", DEV_BOOK_LIKE).order("created_at", { ascending: true }).order("id").range(from, to),
       20_000,

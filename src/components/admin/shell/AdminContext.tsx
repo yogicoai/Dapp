@@ -11,6 +11,7 @@
  */
 import { createContext, useContext, useEffect, useId } from "react";
 import type { AdminBadges, AdminMe } from "@/lib/admin-console";
+import type { AdminLang } from "@/lib/admin-lang";
 import type { Api } from "./api";
 import type { NavigateGuard } from "./Nav";
 
@@ -20,6 +21,8 @@ export type BadgeKey = keyof AdminBadges;
 export type AdminCtx = {
   me: AdminMe;
   api: Api;
+  /** 위쪽 '한국 | English' 단추 — 어느 고객을 보고 있나(lib/admin-lang). */
+  lang: AdminLang;
   /** 아래 가운데 잠깐 뜨는 알림(2.8초). */
   say: (msg: string, tone?: "info" | "error") => void;
   /** '방금 · 18분 전'을 셀 기준 시각(ms). 읽기에 성공할 때(touchClock)와 1분마다 옮긴다. */

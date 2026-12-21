@@ -45,6 +45,8 @@ export type DashboardResponse = {
   partial: DashboardPart[];
   /** '내 계정 것도 보기'가 켜진 채로 센 숫자인가(화면이 띠를 보여 준다). */
   includeMine: boolean;
+  /** false = 회원 정보에 lang 칸이 아직 없다(25번 SQL 전). 영어 보기에서만 온다. */
+  schemaReady?: boolean;
 };
 
 /* ── 서버가 넘겨주는 재료 ─────────────────────────────────────────────── */

@@ -16,17 +16,22 @@ import { usePathname, useRouter } from "next/navigation";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { activeNavKey, leaveDialogText, navItem, type AdminBadges, type AdminMe, type UnsavedEntry } from "@/lib/admin-console";
+import { isLangSplit, parseAdminLang, type AdminLang } from "@/lib/admin-lang";
 import { authedFetch } from "@/lib/supabase";
+import { Banner } from "../kit/display";
 import { ConfirmDialog } from "../kit/overlay";
 import { Icon } from "../kit/Icon";
 import { AdminContext, UnsavedContext, type AdminCtx, type BadgeKey, type UnsavedRegistry } from "./AdminContext";
 import { makeApi } from "./api";
 import { BrandMark, SideNav, TopPills } from "./Nav";
+import { LangSwitch } from "./LangSwitch";
 import { NotAllowed, type GateState } from "./NotAllowed";
 
 const NO_BADGES: AdminBadges = { incidents: null, paidNotSaved: null, feedback: null };
 /** 배지를 다시 세는 간격의 최소값 — 처리할 때마다 무거운 사고 함수를 부르지 않게. */
 const BADGE_MIN_MS = 20_000;
+/** 고른 보기(한국·영어)를 이 창에서만 기억한다 — 새로 열면 늘 한국부터. */
+const LANG_KEY = "admin:lang";
 
 type Toast = { msg: string; tone: "info" | "error" } | null;
 
@@ -101,11 +106,27 @@ export function AdminShell({ children }: { children: ReactNode }) {
     [],
   );
 
+  /* ── 한국·영어 보기 ── */
+  const [lang, setLang] = useState<AdminLang>("ko");
+  const pickLang = useCallback((v: AdminLang) => {
+    setLang(v);
+    try {
+      sessionStorage.setItem(LANG_KEY, v);
+    } catch {
+      /* 저장이 막힌 창 — 새로 고치면 한국으로 돌아갈 뿐이다 */
+    }
+  }, []);
+
   /* ── 들어오기: 서버에 한 번 확인 ── */
   const enter = useCallback(async () => {
     const st = await checkMe();
     if (st === 200) {
       setClock(Date.now());
+      try {
+        setLang(parseAdminLang(sessionStorage.getItem(LANG_KEY)));
+      } catch {
+        /* 기본(한국) 그대로 */
+      }
       setGate("ok");
       void fetchBadges();
     } else setGate(st === 401 ? "login" : st === 403 ? "forbidden" : "error");
@@ -189,6 +210,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
     () => ({
       me: me ?? { username: "", canEditCompany: false },
       api,
+      lang,
       say,
       clock,
       touchClock,
@@ -199,7 +221,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
       rememberRefund,
       guardNavigate: onNavigate,
     }),
-    [me, api, say, clock, touchClock, badges, setBadge, refreshBadges, recentRefunds, rememberRefund, onNavigate],
+    [me, api, lang, say, clock, touchClock, badges, setBadge, refreshBadges, recentRefunds, rememberRefund, onNavigate],
   );
 
   if (gate !== "ok" || !me) {
@@ -238,6 +260,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
               </Link>
               <p className="hidden truncate text-[15px] font-bold text-[#191f28] lg:block">{pageLabel}</p>
               <div className="flex items-center gap-2">
+                <LangSwitch value={lang} onChange={pickLang} />
                 <Link
                   href="/"
                   onClick={(e) => onNavigate(e, "/")}
@@ -264,6 +287,11 @@ export function AdminShell({ children }: { children: ReactNode }) {
               tabIndex={-1}
               className="mx-auto flex w-full min-w-0 max-w-[1200px] flex-1 flex-col gap-6 px-4 pb-24 pt-5 lg:px-8 lg:pb-16 lg:pt-8"
             >
+              {lang === "en" && !isLangSplit(active) ? (
+                <Banner tone="info" title="이 화면은 아직 한국·영어를 나누지 않았어요">
+                  English를 골라도 전체 내용이 그대로 보여요.
+                </Banner>
+              ) : null}
               {children}
             </main>
           </div>

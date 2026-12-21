@@ -87,6 +87,8 @@ export type MembersListResponse = {
   /** 책 수·의견 수·목소리 중 못 읽은 것 — 그 칸은 0 으로 보일 수 있다고 알린다. */
   partial: ("books" | "feedback" | "voices" | "plans")[];
   me: string;
+  /** false = 회원 정보에 lang 칸이 아직 없다(25번 SQL 전). 영어 보기에서만 온다. */
+  schemaReady?: boolean;
 };
 
 export type MemberPeriod = "all" | "7d" | "30d";

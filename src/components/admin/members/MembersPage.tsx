@@ -14,6 +14,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { formatDateKo, parseUsername, type CustomerResponse } from "@/lib/admin";
 import { groupDigits, withParams } from "@/lib/admin-console";
+import { withAdminLang } from "@/lib/admin-lang";
 import {
   filterMembers,
   isDefaultMemberFilter,
@@ -48,9 +49,10 @@ export function MembersPage() {
   const router = useRouter();
   const pathname = usePathname();
   const sp = useSearchParams();
-  const { api, clock } = useAdmin();
+  const { api, clock, lang } = useAdmin();
   const f = parseMemberFilter(new URLSearchParams(sp.toString()));
-  const q = useAdminQuery<MembersListResponse>("/api/admin/customers");
+  const q = useAdminQuery<MembersListResponse>(withAdminLang("/api/admin/customers", lang));
+  const notReady = q.data?.schemaReady === false;
 
   // 검색칸은 바로 반응하고, 주소는 멈췄을 때 바꾼다. 주소가 밖에서 바뀌면(뒤로 가기) 칸도 따라간다.
   // 내가 방금 적은 값(sentQ)이 주소에 도착한 것이면 칸을 건드리지 않는다 — 그 사이 더 친 글자가 지워지지 않게.
@@ -154,7 +156,7 @@ export function MembersPage() {
   return (
     <>
       <PageHeader
-        title="회원"
+        title={lang === "en" ? "영어 고객" : "회원"}
         description="가입한 회원의 동화·토큰·부모 목소리를 봐요. 회원을 누르면 토큰 충전·환불과 만들기 기록이 있어요."
         meta={q.data ? `전체 ${groupDigits(q.data.total)}명` : undefined}
         actions={
@@ -175,6 +177,12 @@ export function MembersPage() {
         <Switch checked={f.fbOnly} onChange={(v) => patch({ fbOnly: v })} label="남은 의견 있는 회원만" />
       </FilterBar>
 
+      {notReady ? (
+        <Banner tone="warn" title="영어 고객을 나눌 준비가 아직 안 됐어요">
+          수파베이스에서 25번 SQL을 Run 하면 영어 고객이 따로 보여요.
+        </Banner>
+      ) : null}
+
       {q.data?.partial.length ? (
         <Banner tone="warn" title="일부 숫자를 못 읽었어요">
           {q.data.partial.map((p) => ({ books: "동화 수", feedback: "남은 의견", voices: "목소리", plans: "요금제" })[p]).join(" · ")}는 실제보다 적게
@@ -194,7 +202,7 @@ export function MembersPage() {
           onRowClick={(r) => openMember(r.id)}
           empty={
             all.length === 0 ? (
-              <EmptyState icon="users" title="아직 가입한 회원이 없어요" body="첫 회원이 가입하면 여기 보여요." />
+              <EmptyState icon="users" title={lang === "en" ? "아직 영어 고객이 없어요" : "아직 가입한 회원이 없어요"} body={lang === "en" ? "영어판이 열리고 첫 고객이 가입하면 여기 보여요." : "첫 회원이 가입하면 여기 보여요."} />
             ) : (
               <EmptyState
                 icon="search"
