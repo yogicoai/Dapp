@@ -86,7 +86,7 @@ const CHIP_ICON_NAME: Record<string, string> = {
   설레요: "excited",
   심심해요: "bored",
   // 감정 — 언제 그런 마음이
-  "엄마 아빠가 꼭 안아줬을 때": "family-hug",
+  "엄마 아빠한테 칭찬받았을 때": "star",
   "좋아하는 친구와 함께 놀 때": "play-together",
   "귀여운 동물 친구를 만났을 때": "puppy",
   "동생이 장난감을 뺏었을 때": "daycare",

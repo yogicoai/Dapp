@@ -7,6 +7,7 @@ import {
   type StoryMaterial,
 } from "@/lib/anthropic";
 import type { ParsedOutline } from "@/lib/story-format";
+import { assertSafeInput } from "@/lib/content-safety";
 
 const GENDERS: Gender[] = ["girl", "boy", "unspecified"];
 
@@ -41,6 +42,7 @@ export function parseChild(value: unknown): ChildProfile {
   const one = (x: unknown) => (typeof x === "string" ? x.trim().slice(0, 400) : "");
   const parentLooks = { mom: one(pl?.mom), dad: one(pl?.dad) };
   const familyLooks = parseFamilyLooks(c?.familyLooks);
+  assertSafeInput([name, looks, parentLooks.mom, parentLooks.dad]);
 
   // 고정 그림이 있는 주인공·엄마·아빠(2026-10-02 칩 차단) — true 만 받는다(남이 보낸 값).
   const fx = c?.fixedLooks as { hero?: unknown; mom?: unknown; dad?: unknown } | undefined;
@@ -128,6 +130,12 @@ export function parseMaterial(value: unknown): StoryMaterial {
     directEnding: pickLong(v?.directEnding),
     directText: pickLong(v?.directText),
   };
+  // 아이 동화에 맞지 않는 말은 AI 를 부르기 전에 막는다(lib/content-safety, 애플 지침 1.1·1.2).
+  assertSafeInput([
+    material.subject, material.who, material.whoName, ...material.friends.map((f) => f.name), material.happening,
+    material.place, material.feeling, material.ending, material.emotion, material.situation, material.extra,
+    material.directOpening, material.directDevelopment, material.directCrisis, material.directEnding, material.directText,
+  ]);
   if (material.kind === "direct") {
     // 2026-09-28: 기승전결 칸을 없애고 글 한 칸으로 — 짧은 한두 문장도 받는다(20자부터).
     if (material.directMode === "full" && material.directText.length < 20) {
@@ -208,6 +216,7 @@ export function parseOutlineInput(value: unknown): ParsedOutline {
     if (!text) throw new Error(`줄거리의 ${i + 1}장면이 비어 있습니다.`);
     return { sceneNo: i + 1, text };
   });
+  assertSafeInput([title, summary, ...scenes.map((s) => s.text)]);
 
   return { title, summary, scenes };
 }

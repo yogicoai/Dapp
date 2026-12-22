@@ -318,8 +318,10 @@ describe("검수 줄 — 통학 버스는 벨트로 떨어뜨리지 않는다", 
  * 그대로 — 통학 버스가 아닌 쪽의 줄을 글자 그대로 적어 둔다.
  */
 describe("통학 버스가 아닌 쪽은 한 글자도 그대로", () => {
+  const CHILDREN_BOOK_ONLY = safetyRuleLines({} as never, null)[1];
   const SAFETY_BASE = [
     "CHILD SAFETY — a small child copies what they see in a picture book. Never draw a child in a posture that would be dangerous in real life.",
+    CHILDREN_BOOK_ONLY,
     "Never draw a child standing on a sofa, chair, table, window sill, railing or stair rail. If the text says they jumped up or sprang up, draw them standing on the floor or sitting up on the seat.",
   ];
   const STANDING = "A person who is STANDING never wears a seat belt.";

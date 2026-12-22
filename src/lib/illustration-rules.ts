@@ -400,6 +400,7 @@ function vehicleTalk(page: PageVehicle | null | undefined): boolean {
 export function safetyRuleLines(page: PageVehicle, indoor: boolean | null): string[] {
   const lines = [
     "CHILD SAFETY — a small child copies what they see in a picture book. Never draw a child in a posture that would be dangerous in real life.",
+    "CHILDREN'S PICTURE BOOK ONLY — no kissing, no lips touching, no hugging or embracing, no cuddling in bed, no lying on top of each other, no intimate or romantic touch between anyone. Show warmth with smiles, holding hands side by side or standing close together instead. Everyone is fully dressed in ordinary clothes; never draw nudity, underwear, swimwear, bath or changing scenes. No blood, wounds, weapons used on anyone, or frightening violence.",
     "Never draw a child standing on a sofa, chair, table, window sill, railing or stair rail. If the text says they jumped up or sprang up, draw them standing on the floor or sitting up on the seat.",
   ];
   if (vehicleTalk(page)) lines.push("A person who is STANDING never wears a seat belt.");

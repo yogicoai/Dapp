@@ -31,6 +31,7 @@ import {
 } from "@/lib/family-portrait-budget";
 import {
   PHOTO_REFUSED_MESSAGE,
+  PHOTO_UNSAFE_MESSAGE,
   PHOTO_TOO_BIG_MESSAGE,
   PORTRAIT_BODY_MAX_BYTES,
   readPortraitPhoto,
@@ -38,6 +39,7 @@ import {
   type PortraitPhoto,
 } from "@/lib/family-photo";
 import { describePhoto } from "@/lib/family-photo-card";
+import { checkPhoto, type PhotoVerdict } from "@/lib/family-photo-check";
 import { faceCloseUp } from "@/lib/family-closeup";
 import { guideImage } from "@/lib/family-guide";
 import { cleanBodyStretch, cleanHeadRatio, headChartRatio, type Box } from "@/lib/family-head";
@@ -167,6 +169,17 @@ class PhotoRefused extends Error {
   constructor() {
     super("사진 거절");
     this.name = "PhotoRefused";
+  }
+}
+
+/**
+ * 사진 검사(lib/family-photo-check)가 아이 동화에 쓸 수 없는 사진이라고 했다 — 그리지 않는다(대신 그리기도 없이). 이미 그렸으면
+ * 그 그림을 주지 않는다. 값을 되돌리고 그 까닭을 알린다(422 photo-unsafe, 애플 심사 지침 1.1·1.2).
+ */
+class PhotoUnsuitable extends Error {
+  constructor() {
+    super("아이 동화에 맞지 않는 사진");
+    this.name = "PhotoUnsuitable";
   }
 }
 
@@ -442,6 +455,33 @@ function startCard(photo: PortraitPhoto, memberId: string, draw: number): CardJo
 }
 
 /**
+ * 사진 검사 기다리기 — 특징 카드와 같이 값을 받은 뒤에 시작해 나란히 돈다(값 없이 글 모델을 부르는 길을 막는다).
+ * by(t): 시각 t 까지만 기다리고 그때까지의 판정을 준다(아직이면 unknown — 막지 않는다). 사진은 이 요청 메모리에만 있다.
+ */
+type CheckJob = { startedAt: number; by: (t: number) => Promise<PhotoVerdict> };
+
+function startCheck(photo: PortraitPhoto, memberId: string, draw: number): CheckJob {
+  const startedAt = Date.now();
+  let verdict: PhotoVerdict | null = null;
+  const job = checkPhoto(photo, { timeoutMs: CARD_TIMEOUT_MS }).then(
+    (r): PhotoVerdict => {
+      // 판정 갈래와 걸린 시간만 — 사진·답 글은 찍지 않는다.
+      console.info("[family/portrait] 사진 검사", memberId, draw, r.outcome, `${r.ms}ms`);
+      verdict = r.verdict;
+      return r.verdict;
+    },
+    (): PhotoVerdict => {
+      verdict = "unknown";
+      return "unknown";
+    },
+  );
+  return {
+    startedAt,
+    by: async (t) => verdict ?? (await orNullAfter(job, Math.max(0, t - Date.now()))) ?? "unknown",
+  };
+}
+
+/**
  * 사진으로 그린다(머리글 ②·③). 그림 모델이 사진을 거절하면 같은 요청에서 사진 없이 특징 카드(+칩)로 한 번 더 그리고,
  * 그것도 못 하면 PhotoRefused 를 던진다(값 되돌리기는 부른 쪽). 몰림(429)·서버 문제·시간 초과처럼 사진 탓이 아닌 실패는
  * 그대로 던진다(칩으로 그릴 때와 같은 처리). input.skipPhotoDraw 면 ②를 건너뛰고 ③만 한다.
@@ -454,14 +494,22 @@ async function drawFromPhoto(o: {
   input: Input;
   photo: PortraitPhoto;
   card: CardJob;
+  check: CheckJob;
   styleSample: GeneratedImage | null;
   sibling: GeneratedImage | null;
   guide: GeneratedImage | null;
   startedAt: number;
   draw: number;
 }): Promise<{ image: GeneratedImage; fallback: PhotoFallback | null; ms: number; card: string | null }> {
-  const { input, card, startedAt, draw } = o;
+  const { input, card, check, startedAt, draw } = o;
   const since = () => `${Date.now() - startedAt}ms`;
+  /** 사진 검사가 막았으면 그리지 않는다(대신 그리기도 없이) — 아직 답이 없으면(unknown) 막지 않는다. */
+  const stopIfUnsuitable = async (t: number) => {
+    if ((await check.by(t)) === "unsuitable") {
+      console.warn("[family/portrait] 사진 검사에 걸림 — 그리지 않음", input.memberId, draw, since());
+      throw new PhotoUnsuitable();
+    }
+  };
 
   if (input.skipPhotoDraw) {
     // 이번 방문에 이미 거절된 사진(머리글 skipPhotoDraw) — 또 거절될 사진 그리기는 건너뛰고 곧바로 ③.
@@ -469,6 +517,8 @@ async function drawFromPhoto(o: {
   } else {
     // ② 사진으로 — 카드는 CARD_WAIT_MS 까지만 기다린다(늦으면 사진만으로 — 클로즈업도 없이).
     const first = await card.waitUntil(card.startedAt + CARD_WAIT_MS);
+    // 사진 검사 — 카드와 나란히 돌아 보통 함께 온다. 걸렸으면 사진을 그림 모델에 보내지 않는다.
+    await stopIfUnsuitable(check.startedAt + CARD_WAIT_MS);
     // ①-2 얼굴 클로즈업 — 카드와 함께 온 얼굴 상자가 쓸 만할 때만(lib/family-closeup). 사진과 똑같이 다룬다: 아래 photoRefs.images
     //     에만 들고, 사진을 놓을 때 같이 놓는다. 찍지 않는다(있음·없음만).
     const closeUp = first.faceBox ? await orNullAfter(faceCloseUp(o.photo, first.faceBox), CLOSEUP_TIMEOUT_MS) : null;
@@ -497,6 +547,8 @@ async function drawFromPhoto(o: {
           Math.max(DRAW_MIN_MS, startedAt + DRAW_DEADLINE_MS - Date.now()),
         ),
       );
+      // 검사가 늦어 그리기와 겹쳤으면 그린 뒤에라도 본다 — 걸렸으면 그림을 버린다(주지 않고 값을 되돌린다).
+      await stopIfUnsuitable(check.startedAt + CARD_TIMEOUT_MS);
       console.info(
         "[family/portrait] 사진으로 그림",
         input.memberId,
@@ -516,10 +568,10 @@ async function drawFromPhoto(o: {
   //    사진 그리기를 건너뛰었으면 이것이 이번 그리기 한 장이라 칩으로 그릴 때와 같은 그리기 제한(DRAW_DEADLINE_MS)까지.
   //    카드는 이 사람에게 맞게 거른 것(cardFor)으로 정한다 — 걸러서 남는 줄이 없으면 칩으로.
   const fallbackEnd = startedAt + (input.skipPhotoDraw ? DRAW_DEADLINE_MS : FALLBACK_DEADLINE_MS);
-  const lateCard = cardFor(
-    input,
-    (await card.waitUntil(Math.min(card.startedAt + CARD_TIMEOUT_MS, fallbackEnd - PHOTO_FALLBACK_MIN_MS))).card,
-  );
+  const lateWait = Math.min(card.startedAt + CARD_TIMEOUT_MS, fallbackEnd - PHOTO_FALLBACK_MIN_MS);
+  // 그림 모델이 사진을 거절했다 — 사진 탓일 수 있으니 대신 그리기 전에 검사를 본다(걸렸으면 사진 속 특징으로도 그리지 않는다).
+  await stopIfUnsuitable(lateWait);
+  const lateCard = cardFor(input, (await card.waitUntil(lateWait)).card);
   const msLeft = fallbackEnd - Date.now();
   const plan = photoFallbackPlan({ card: lateCard, looks: input.looks, msLeft });
   if (!plan) {
@@ -541,9 +593,11 @@ async function drawFromPhoto(o: {
       },
       msLeft,
     );
+    await stopIfUnsuitable(check.startedAt + CARD_TIMEOUT_MS);
     console.info("[family/portrait] 대신 그림", input.memberId, draw, plan, since());
     return { image, fallback: plan, ms: Date.now() - t0, card: plan === "features" ? lateCard : null };
   } catch (e) {
+    if (e instanceof PhotoUnsuitable) throw e;
     console.warn("[family/portrait] 대신 그리기도 실패", input.memberId, draw, brief(e), since());
     throw new PhotoRefused();
   }
@@ -784,6 +838,8 @@ async function handlePost(request: Request) {
   // 특징 카드(머리글 ①) — 값을 받은 뒤에야 시작한다(값 없이 글 모델을 부르는 길을 막는다). 참고 그림 받기와 나란히 돈다.
   // 처음 그리기가 끝나면 사진과 함께 곧바로 놓는다(아래 ④-1).
   let card = photo ? startCard(photo, input.memberId, draw) : null;
+  // 사진 검사(lib/family-photo-check) — 카드와 같이 값을 받은 뒤에 시작해 나란히 돈다. 걸리면 그리지 않는다(PhotoUnsuitable).
+  let check = photo ? startCheck(photo, input.memberId, draw) : null;
   /**
    * 머리 비율 다시 그리기에 다시 적을 얼굴·머리 줄(머리글 '머리 비율' ②) — 사진(카드)으로 그렸을 때만. 카드에서 걸러 낸 것이라
    * 카드와 똑같이 다룬다: 이 요청 메모리에서 다시 그리기 프롬프트로만 넘기고, 머리 재기가 끝나면(실패해도) 놓는다. 찍지 않는다.
@@ -799,8 +855,8 @@ async function handlePost(request: Request) {
     let image: GeneratedImage;
     /** 처음 그리기에 걸린 시간 — 머리 비율 다시 그릴 시간이 되는지 어림한다(HEAD_REDRAW_DEADLINE_MS) */
     let drawMs: number;
-    if (photo && card) {
-      const got = await drawFromPhoto({ input, photo, card, styleSample, sibling, guide, startedAt, draw });
+    if (photo && card && check) {
+      const got = await drawFromPhoto({ input, photo, card, check, styleSample, sibling, guide, startedAt, draw });
       image = got.image;
       fallback = got.fallback;
       drawMs = got.ms;
@@ -828,6 +884,7 @@ async function handlePost(request: Request) {
     photo = null;
     card?.drop();
     card = null;
+    check = null;
 
     // ④-2 머리 재기(머리글 '머리 비율' ②) — 던지지 않는다. 표에서 많이 벗어났고 시간이 넉넉하면 **처음 그림에서** 같은 캐릭터를
     //    비율만 고쳐 한 번 더 그리고(headRedrawRecipe — 처음 그림 + 비율 견본뿐, 사진·클로즈업 없이. 사진·카드로 그렸으면 카드의
@@ -962,6 +1019,7 @@ async function handlePost(request: Request) {
     photo = null;
     card?.drop();
     card = null;
+    check = null;
     likeness = null;
     // 오류만 찍는다 — 사진·카드·본문·참고 그림은 넣지 않는다(사진으로 그렸는지만 표시). 사진으로 그린 요청이면 그림 모델
     // 오류의 원문(구글 응답 본문)도 찍지 않는다 — 구글의 400 오류 글은 보낸 값을 되읊는 일이 있어 사진·카드 조각이 남을 수 있다.
@@ -974,7 +1032,9 @@ async function handlePost(request: Request) {
     // 무엇에 걸렸는지는 detail(closed·deadline)로 남긴다.
     const outOfTime = e instanceof DrawTimeout || (stage === "upload" && uploadHitDeadline(e));
     const logged =
-      e instanceof PhotoRefused
+      e instanceof PhotoUnsuitable
+        ? "사진 검사에 걸림 — 그리지 않음"
+        : e instanceof PhotoRefused
         ? "사진 거절 — 대신 그리기 못 함"
         : uploadCode !== null
           ? `올리기 ${uploadCode} (시작 때 남음 ${uploadLeftMs ?? "-"}ms)`
@@ -989,6 +1049,10 @@ async function handlePost(request: Request) {
     // 알린다. 값은 되돌린다(failAndRefund).
     if (e instanceof PhotoRefused) {
       return failAndRefund(422, PHOTO_REFUSED_MESSAGE, "photo");
+    }
+    // 아이 동화에 쓸 수 없는 사진(사진 검사) — 그 까닭을 알린다. 화면은 사진을 빼고 '다른 사진·특징 고르기'로 간다.
+    if (e instanceof PhotoUnsuitable) {
+      return failAndRefund(422, PHOTO_UNSAFE_MESSAGE, "photo-unsafe");
     }
     if (outOfTime) {
       return failAndRefund(504, "그림이 너무 오래 걸려서 멈췄어요. 잠시 뒤 다시 해 주세요.", "timeout", uploadExtra);

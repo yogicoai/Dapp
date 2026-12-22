@@ -1,5 +1,6 @@
 "use client";
 
+import { blockedMessage, findBlockedIn } from "@/lib/content-safety";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -319,7 +320,7 @@ const TODAY_ENDINGS = [
  * 상황이 구체적일수록 감정동화의 위로가 정확해진다. 누르면 입력칸에 채워져 고칠 수 있다.
  */
 const EMOTION_TIMES = [
-  { t: "엄마 아빠가 꼭 안아줬을 때", e: "🤗" },
+  { t: "엄마 아빠한테 칭찬받았을 때", e: "🌟" },
   { t: "좋아하는 친구와 함께 놀 때", e: "💞" },
   { t: "귀여운 동물 친구를 만났을 때", e: "🐶" },
   { t: "동생이 장난감을 뺏었을 때", e: "🧸" },
@@ -372,7 +373,7 @@ function deriveAutomaticMood(input: {
       en: "calm gentle reassuring atmosphere, softly warm and safe ending",
     };
   }
-  if (/(좋아해요|뿌듯|설레|칭찬|친구|가족|안아)/.test(clues)) {
+  if (/(좋아해요|뿌듯|설레|칭찬|친구|가족)/.test(clues)) {
     return { ko: "따뜻하고 밝으며 다정한", en: "warm bright affectionate atmosphere, soft joyful light" };
   }
   if (/(마법|공주|왕자|별|꿈)/.test(clues)) {
@@ -2606,6 +2607,12 @@ export default function CreatePage() {
     if (busyRef.current) return;
     // 단추도 막혀 있지만 한 번 더 — 값이 걸린 요청이다.
     const basis = outlineRequestBody();
+    // 아이 동화에 맞지 않는 말은 보내기 전에 막는다(서버도 한 번 더 본다 — lib/content-safety).
+    const unsafe = findBlockedIn([name, JSON.parse(basis)]);
+    if (unsafe) {
+      setError(blockedMessage(unsafe));
+      return;
+    }
     const reuse = reusablePlot(pendingPlot, basis);
     if (makeScriptBlock({ shortOnTokens, bookLimitReached, resuming: reuse !== null })) return;
     busyRef.current = true;

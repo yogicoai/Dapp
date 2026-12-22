@@ -187,7 +187,7 @@ export const BEAT_TEMPLATES: BeatTemplate[] = [
       { label: "여기 있나?", guide: "한 곳을 들춰 본다. 없다. 대신 엉뚱한 것이 나와 웃음이 난다.", weight: 1.2, essential: true },
       { label: "저기 있나?", guide: "다른 곳을 들춰 본다. 또 없다. 앞 장면과 똑같은 말을 되풀이하고 나오는 것만 바꾼다.", weight: 1.3, essential: true },
       { label: "찾았다!", guide: "마침내 찾는다. 가장 크고 반가운 장면이다.", weight: 1.2, essential: true },
-      { label: "꼭 안기", guide: "찾은 것을 꼭 안는다. 처음 물음과 짝이 되는 한마디로 끝맺는다.", essential: true },
+      { label: "반가운 인사", guide: "찾은 것을 두 손으로 소중히 들고 반갑게 인사한다(안거나 입 맞추지 않는다). 처음 물음과 짝이 되는 한마디로 끝맺는다.", essential: true },
     ],
   },
   {

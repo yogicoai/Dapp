@@ -21,7 +21,7 @@ import {
   type FamilyPortrait,
   type FamilyRole,
 } from "@/lib/family";
-import { PHOTO_REFUSED_MESSAGE } from "@/lib/family-photo";
+import { PHOTO_REFUSED_MESSAGE, PHOTO_UNSAFE_MESSAGE } from "@/lib/family-photo";
 import { GLASSES_LEGACY, GLASSES_NONE, glassesChoice, hasBeard } from "@/lib/look-options";
 import { parentLooksToPrompt, type ChildPrefs, type Gender } from "@/lib/prefs";
 
@@ -407,6 +407,9 @@ export function jobError(status: number, data: unknown): Job {
     case "photo":
       // 사진 형식·크기(값은 안 나감), 또는 그림 모델이 사진을 거절(값은 되돌림 — 서버 글에 '돌려드렸어요'가 붙는다).
       return { status: "error", kind: "photo", message: msg(PHOTO_REFUSED_MESSAGE) };
+    case "photo-unsafe":
+      // 사진 검사가 아이 동화에 쓸 수 없는 사진이라고 했다(값은 되돌림) — 같은 사진은 빼고 다른 사진·특징을 고르게 한다.
+      return { status: "error", kind: "photo", message: msg(PHOTO_UNSAFE_MESSAGE) };
     default:
       return { status: "error", kind: "other", message: msg("그리다 멈췄어요. 잠시 뒤 다시 해 주세요.") };
   }

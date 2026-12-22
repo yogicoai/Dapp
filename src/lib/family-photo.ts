@@ -54,6 +54,12 @@ export const PHOTO_AI_NOTE = "사진을 구글 AI(제미나이)로 보내서 그
 
 /** 사진이 거절됐을 때(형식·크기·그림 모델 거절) 화면에 보이는 말 */
 export const PHOTO_REFUSED_MESSAGE = "이 사진으로는 그리지 못했어요. 다른 사진을 쓰거나 특징을 골라 주세요.";
+/**
+ * 사진 검사(lib/family-photo-check)가 아이 동화에 쓸 수 없는 사진이라고 했을 때 — 그리지 않고 값은 되돌린다(애플 심사 지침 1.1·1.2).
+ * 무엇이 안 되는지 갈래만 적는다. 화면은 서버 글에 '돌려드렸어요'가 붙은 것을 그대로 쓴다(160자 안).
+ */
+export const PHOTO_UNSAFE_MESSAGE =
+  "아이 동화에 쓸 수 없는 사진이에요. 수영복·속옷 차림이거나 맨살이 많이 보이는 사진, 무섭거나 위험한 것이 담긴 사진은 쓰지 않아요. 평소 옷을 입은 사진으로 골라 주세요.";
 export const PHOTO_BAD_FORMAT_MESSAGE = "사진 형식이 올바르지 않아요. 다른 사진을 골라 주세요.";
 export const PHOTO_TOO_BIG_MESSAGE = "사진이 너무 커요. 다른 사진을 골라 주세요.";
 

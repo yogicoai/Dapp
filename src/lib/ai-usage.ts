@@ -72,7 +72,7 @@ export function geminiPrice(model: string, at: Date = new Date()): TokenPrice | 
 /* ─────────────────────────── 한 줄 만들기 ─────────────────────────── */
 
 /** 무엇을 하려고 불렀나 */
-export type AiUsageKind = "image" | "check" | "head-check" | "photo-card";
+export type AiUsageKind = "image" | "check" | "head-check" | "photo-card" | "photo-check";
 
 export type AiUsageRow = {
   provider: "gemini" | "openai";
